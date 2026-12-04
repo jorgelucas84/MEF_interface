@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MEF axissimétrico — pavimento flexível</title>
+<style>
+  :root { --tinta:#1d2733; --suave:#5b6673; --linha:#d9dee4; --fundo:#f6f7f9; --azul:#1f5f99; --verm:#c0392b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--tinta); background:var(--fundo); }
+  header { background:#fff; border-bottom:1px solid var(--linha); padding:18px 24px; }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; color:var(--suave); font-size:14px; }
+  main { display:grid; grid-template-columns: 440px minmax(0, 1fr); gap:20px; padding:20px 24px; max-width:1500px; margin:auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .cartao { background:#fff; border:1px solid var(--linha); border-radius:10px; padding:16px 18px; margin-bottom:16px; }
+  .cartao h2 { font-size:15px; margin:0 0 10px; }
+  label { font-size:13px; color:var(--suave); }
+  input[type=number], input[type=text] { width:100%; padding:5px 6px; border:1px solid var(--linha); border-radius:6px; font:inherit; font-size:14px; }
+  .grade2 { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; }
+  .grade3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px 12px; }
+  table.camadas { width:100%; border-collapse:collapse; font-size:13px; table-layout:fixed; }
+  table.camadas input { padding:4px 4px; font-size:13px; }
+  input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+  input[type=number] { -moz-appearance:textfield; }
+  table.camadas th { text-align:left; font-weight:600; color:var(--suave); padding:2px 3px; }
+  table.camadas td { padding:2px 3px; }
+  button { font:inherit; border-radius:7px; border:1px solid var(--linha); background:#fff; padding:6px 12px; cursor:pointer; }
+  button.prim { background:var(--azul); color:#fff; border-color:var(--azul); font-weight:600; padding:9px 16px; width:100%; font-size:15px; }
+  button.prim:disabled { opacity:.55; cursor:wait; }
+  button.peq { padding:2px 8px; font-size:13px; }
+  .status { font-size:13px; color:var(--suave); margin-top:8px; min-height:20px; }
+  .status.erro { color:var(--verm); white-space:pre-wrap; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; }
+  .kpi { background:#fff; border:1px solid var(--linha); border-radius:10px; padding:10px 14px; }
+  .kpi .v { font-size:22px; font-weight:650; }
+  .kpi .r { font-size:12.5px; color:var(--suave); }
+  .aviso { font-size:13px; background:#fff8e6; border:1px solid #f0dca8; border-radius:8px; padding:8px 12px; margin-bottom:14px; }
+  pre { background:#fff; border:1px solid var(--linha); border-radius:10px; padding:12px; overflow:auto; font-size:12px; line-height:1.4; }
+  .abas { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 10px; }
+  .abas button.ativa { background:var(--tinta); color:#fff; border-color:var(--tinta); }
+  .figs img { width:100%; background:#fff; border:1px solid var(--linha); border-radius:10px; margin-bottom:14px; }
+  .figs figure { margin:0; }
+  .figs figcaption { font-size:13px; color:var(--suave); margin:-8px 0 16px; }
+  .downloads a { margin-right:12px; font-size:13px; }
+  table.zonas { border-collapse:collapse; font-size:12px; background:#fff; width:100%; }
+  table.zonas th, table.zonas td { border-bottom:1px solid var(--linha); padding:4px 6px; text-align:right; white-space:nowrap; }
+  table.zonas th:nth-child(-n+2), table.zonas td:nth-child(-n+2) { text-align:left; }
+  .rolagem { overflow:auto; border:1px solid var(--linha); border-radius:10px; }
+  details summary { cursor:pointer; font-size:14px; font-weight:600; }
+  small.dica { color:var(--suave); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MEF axissimétrico — pavimento flexível em camadas</h1>
+  <p>Elementos Q9, elástico-linear. Mude os dados e clique em <b>Calcular</b>: o programa em Python roda no seu navegador, nada é instalado.</p>
+</header>
+<main>
+  <section>
+    <div class="cartao">
+      <h2>Carga da roda</h2>
+      <div class="grade2">
+        <div><label>Pressão q (MPa)</label><input type="number" id="q" step="0.01" value="0.56"></div>
+        <div><label>Carga P por roda (kN)</label><input type="number" id="P" step="0.1" value="20.5"></div>
+      </div>
+      <small class="dica">Raio de contato a = √(P/πq) = <span id="raio"></span> cm</small>
+    </div>
+
+    <div class="cartao">
+      <h2>Camadas (de cima para baixo)</h2>
+      <table class="camadas">
+        <colgroup><col style="width:38%"><col style="width:14%"><col style="width:17%"><col style="width:12%"><col style="width:11%"><col style="width:8%"></colgroup>
+        <thead><tr><th>Nome</th><th>h (cm)</th><th>E (MPa)</th><th>ν</th><th title="número de elementos na vertical">div.</th><th></th></tr></thead>
+        <tbody id="corpo"></tbody>
+      </table>
+      <div style="margin-top:8px"><button class="peq" id="addCamada">+ camada</button>
+      <small class="dica">&nbsp;A última camada é o subleito (vai até o fundo do modelo).</small></div>
+    </div>
+
+    <div class="cartao">
+      <details>
+        <summary>Zonas e domínio (avançado)</summary>
+        <div class="grade3" style="margin-top:10px">
+          <div><label>Tração (σ1 ≥ f·máx)</label><input type="number" id="ft" step="0.05" value="0.10"></div>
+          <div><label>Compressão</label><input type="number" id="fc" step="0.05" value="0.10"></div>
+          <div><label>Cisalhamento</label><input type="number" id="fs" step="0.05" value="0.50"></div>
+          <div><label>Raio R (m)</label><input type="number" id="R" step="0.5" value="3.0"></div>
+          <div><label>Profund. H (m)</label><input type="number" id="H" step="0.5" value="4.0"></div>
+          <div></div>
+        </div>
+        <label style="display:block;margin-top:10px"><input type="checkbox" id="validar"> Incluir validação com Boussinesq (mais lento)</label>
+      </details>
+    </div>
+
+    <button class="prim" id="calcular" disabled>Preparando…</button>
+    <div class="status" id="status">Carregando o Python no navegador (só na primeira vez, ~20 s)…</div>
+
+    <div class="cartao" style="margin-top:16px">
+      <h2>Arquivo de dados</h2>
+      <button class="peq" id="baixarJson">Baixar JSON</button>
+      <label class="peq" style="margin-left:6px"><input type="file" id="abrirJson" accept=".json" style="display:none"><span style="border:1px solid var(--linha);border-radius:7px;padding:3px 8px;cursor:pointer;color:var(--tinta)">Abrir JSON…</span></label>
+      <button class="peq" id="padrao" style="margin-left:6px">Valores padrão</button>
+    </div>
+  </section>
+
+  <section>
+    <div class="aviso" id="origem">Mostrando os resultados do <b>caso padrão</b> (calculados antes). Mude os dados e clique em Calcular para refazer.</div>
+    <div class="kpis" id="kpis"></div>
+    <div class="abas" id="abas"></div>
+    <div id="painel"></div>
+  </section>
+</main>
+
+<script>
+const CAMADAS_PADRAO = [
+  { nome: "Revestimento (CA)", h_m: 0.040, E_MPa: 3000, nu: 0.30, nz: 10 },
+  { nome: "Base granular",     h_m: 0.200, E_MPa: 300,  nu: 0.35, nz: 10 },
+  { nome: "Sub-base",          h_m: 0.200, E_MPa: 150,  nu: 0.35, nz: 8 },
+  { nome: "Subleito",          h_m: null,  E_MPa: 80,   nu: 0.45, nz: 18 },
+];
+const $ = (id) => document.getElementById(id);
+let camadas = structuredClone(CAMADAS_PADRAO);
+
+function desenharCamadas() {
+  const corpo = $("corpo"); corpo.innerHTML = "";
+  camadas.forEach((c, i) => {
+    const ultima = i === camadas.length - 1;
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td><input type="text" value="${c.nome.replace(/"/g, "&quot;")}" data-k="nome"></td>
+      <td>${ultima ? '<small class="dica">semi-inf.</small>' : `<input type="number" step="0.5" value="${+(c.h_m * 100).toFixed(2)}" data-k="h">`}</td>
+      <td><input type="number" step="10" value="${c.E_MPa}" data-k="E_MPa"></td>
+      <td><input type="number" step="0.01" value="${c.nu}" data-k="nu"></td>
+      <td><input type="number" step="1" min="2" value="${c.nz}" data-k="nz"></td>
+      <td>${camadas.length > 2 && !ultima ? '<button class="peq" title="remover">×</button>' : ""}</td>`;
+    tr.querySelectorAll("input").forEach((inp) => inp.addEventListener("input", () => {
+      const k = inp.dataset.k;
+      if (k === "nome") c.nome = inp.value;
+      else if (k === "h") c.h_m = parseFloat(inp.value) / 100;
+      else c[k] = parseFloat(inp.value);
+    }));
+    const b = tr.querySelector("button");
+    if (b) b.onclick = () => { camadas.splice(i, 1); desenharCamadas(); };
+    corpo.appendChild(tr);
+  });
+}
+$("addCamada").onclick = () => {
+  camadas.splice(camadas.length - 1, 0, { nome: "Nova camada", h_m: 0.15, E_MPa: 200, nu: 0.35, nz: 8 });
+  desenharCamadas();
+};
+
+function atualizarRaio() {
+  const q = parseFloat($("q").value), P = parseFloat($("P").value);
+  $("raio").textContent = (q > 0 && P > 0) ? (Math.sqrt(P / 1000 / (Math.PI * q)) * 100).toFixed(2) : "—";
+}
+$("q").oninput = $("P").oninput = atualizarRaio;
+
+function lerConfig() {
+  return {
+    carga: { q_MPa: parseFloat($("q").value), P_kN: parseFloat($("P").value) },
+    camadas: camadas.map((c, i) => ({ nome: c.nome, h_m: i === camadas.length - 1 ? null : c.h_m,
+                                      E_MPa: c.E_MPa, nu: c.nu, nz: Math.max(2, Math.round(c.nz)) })),
+    zonas: { frac_tracao: parseFloat($("ft").value), frac_compressao: parseFloat($("fc").value),
+             frac_cis: parseFloat($("fs").value) },
+    dominio: { R_m: parseFloat($("R").value), H_m: parseFloat($("H").value) },
+  };
+}
+function aplicarConfig(cfg) {
+  if (cfg.carga) { if (cfg.carga.q_MPa != null) $("q").value = cfg.carga.q_MPa; if (cfg.carga.P_kN != null) $("P").value = cfg.carga.P_kN; }
+  if (cfg.camadas) camadas = cfg.camadas.map((c) => ({ nz: 8, ...c }));
+  if (cfg.zonas) { $("ft").value = cfg.zonas.frac_tracao ?? 0.1; $("fc").value = cfg.zonas.frac_compressao ?? 0.1; $("fs").value = cfg.zonas.frac_cis ?? 0.5; }
+  if (cfg.dominio) { if (cfg.dominio.R_m) $("R").value = cfg.dominio.R_m; if (cfg.dominio.H_m) $("H").value = cfg.dominio.H_m; }
+  desenharCamadas(); atualizarRaio();
+}
+function validarConfig(cfg) {
+  const erros = [];
+  if (!(cfg.carga.q_MPa > 0)) erros.push("q deve ser > 0");
+  if (!(cfg.carga.P_kN > 0)) erros.push("P deve ser > 0");
+  cfg.camadas.forEach((c, i) => {
+    if (i < cfg.camadas.length - 1 && !(c.h_m > 0)) erros.push(`${c.nome}: espessura deve ser > 0`);
+    if (!(c.E_MPa > 0)) erros.push(`${c.nome}: E deve ser > 0`);
+    if (!(c.nu >= 0 && c.nu < 0.5)) erros.push(`${c.nome}: ν deve estar entre 0 e 0,5`);
+  });
+  const soma = cfg.camadas.slice(0, -1).reduce((s, c) => s + c.h_m, 0);
+  if (soma >= cfg.dominio.H_m) erros.push("A soma das espessuras deve ser menor que a profundidade H do modelo");
+  return erros;
+}
+
+$("baixarJson").onclick = () => baixar(new Blob([JSON.stringify(lerConfig(), null, 2)], { type: "application/json" }), "meu_caso.json");
+$("abrirJson").onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try { aplicarConfig(JSON.parse(await f.text())); } catch (err) { status("Não consegui ler o JSON: " + err, true); }
+  e.target.value = "";
+};
+$("padrao").onclick = () => { aplicarConfig({ carga: { q_MPa: 0.56, P_kN: 20.5 }, camadas: structuredClone(CAMADAS_PADRAO),
+  zonas: { frac_tracao: 0.1, frac_compressao: 0.1, frac_cis: 0.5 }, dominio: { R_m: 3, H_m: 4 } }); };
+
+function baixar(blob, nome) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function status(txt, erro = false) { $("status").textContent = txt; $("status").className = "status" + (erro ? " erro" : ""); }
+
+// ---------------- Resultados ----------------
+const FIGURAS = [
+  ["bacia_deflexao.png", "Bacia de deflexão", "Deslocamentos"],
+  ["perfis_eixo.png", "Perfis no eixo da roda", "Deslocamentos"],
+  ["fibra_inferior.png", "Fibra inferior do revestimento", "Deslocamentos"],
+  ["campo_sigma_z.png", "σz", "Tensões"],
+  ["campo_sigma_r.png", "σr", "Tensões"],
+  ["campo_tau_rz.png", "τrz", "Tensões"],
+  ["campo_tau_max.png", "τmax", "Tensões"],
+  ["campo_eps_r.png", "εr", "Deformações"],
+  ["campo_eps_z.png", "εz", "Deformações"],
+  ["campo_energia.png", "Energia de deformação W", "Energia"],
+  ["campo_energia_dist.png", "Energia distorcional", "Energia"],
+  ["zonas_revestimento.png", "Zonas no revestimento", "Zonas"],
+  ["malha.png", "Malha", "Malha"],
+  ["validacao_boussinesq.png", "Validação × Boussinesq", "Validação"],
+];
+let atual = { urls: {}, textos: {} };
+let abaAtiva = "Deslocamentos";
+
+function extrairKpis(rel) {
+  const pega = (re) => { const m = rel.match(re); return m ? m[1] : "—"; };
+  return [
+    ["Deflexão D0", pega(/Deflexão máxima D0[ .]*([\d.,-]+ mm)/), "na superfície, sob o centro da roda"],
+    ["εt máx. fibra inferior", pega(/εt máx\. na fibra inferior do revestimento[ .]*([\d.,-]+ με)/), pega(/εt máx\..*\((em r = [^)]*)\)/)],
+    ["εv topo do subleito", pega(/εv no topo do subleito[^.]*\.+ ([\d.,-]+ με)/), "no eixo da roda"],
+    ["Energia total U", pega(/Energia de deformação total U = ∫W dV = ([\d.,-]+ J)/), "∫W dV no pavimento"],
+  ];
+}
+
+function csvParaTabela(csv) {
+  const linhas = csv.trim().split(/\r?\n/).map((l) => l.split(","));
+  const cab = linhas.shift();
+  const fmt = (k, v) => {
+    if (v === "" || isNaN(+v)) return v;
+    const x = +v;
+    if (/^eps|^gmax/.test(k)) return (x * 1e6).toFixed(1);
+    if (k === "frac_U_camada") return (x * 100).toFixed(1) + "%";
+    if (k === "W_medV") return (x * 1e6).toFixed(1);
+    if (/^s1|^tmax/.test(k)) return x.toFixed(4);
+    if (/^U/.test(k)) return x.toFixed(3);
+    return Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(1);
+  };
+  const nomes = { camada: "camada", zona: "zona", A_cm2: "A (cm²)", V_cm3: "V (cm³)", eps1_medA: "ε1_A (με)",
+    eps3_medA: "ε3_A (με)", gmax_medA: "γmax_A (με)", s1_medA: "σ1_A (MPa)", tmax_medA: "τmax_A (MPa)",
+    eps1_medV: "ε1_V (με)", W_medV: "W_V (J/m³)", U_J: "U (J)", U_dist_J: "U dist. (J)", frac_U_camada: "% U camada" };
+  let h = '<div class="rolagem"><table class="zonas"><thead><tr>' + cab.map((c) => `<th>${nomes[c] || c}</th>`).join("") + "</tr></thead><tbody>";
+  for (const l of linhas) h += "<tr>" + l.map((v, i) => `<td>${fmt(cab[i], v)}</td>`).join("") + "</tr>";
+  return h + "</tbody></table></div>";
+}
+
+function mostrar() {
+  const rel = atual.textos["relatorio.txt"] || "";
+  $("kpis").innerHTML = extrairKpis(rel).map(([t, v, r]) => `<div class="kpi"><div class="r">${t}</div><div class="v">${v}</div><div class="r">${r}</div></div>`).join("");
+  const grupos = [...new Set(FIGURAS.filter((f) => atual.urls[f[0]]).map((f) => f[2]))];
+  grupos.push("Zonas (tabela)", "Relatório", "Baixar");
+  if (!grupos.includes(abaAtiva)) abaAtiva = grupos[0];
+  $("abas").innerHTML = "";
+  for (const g of grupos) {
+    const b = document.createElement("button"); b.textContent = g; if (g === abaAtiva) b.className = "ativa";
+    b.onclick = () => { abaAtiva = g; mostrar(); }; $("abas").appendChild(b);
+  }
+  const p = $("painel");
+  if (abaAtiva === "Relatório") {
+    p.innerHTML = "<pre></pre>"; p.querySelector("pre").textContent = rel + (atual.textos["validacao.txt"] ? "\n" + atual.textos["validacao.txt"] : "");
+  } else if (abaAtiva === "Zonas (tabela)") {
+    p.innerHTML = atual.textos["zonas.csv"] ? csvParaTabela(atual.textos["zonas.csv"]) : "";
+  } else if (abaAtiva === "Baixar") {
+    p.innerHTML = '<div class="cartao downloads"><h2>Arquivos deste cálculo</h2></div>';
+    const d = p.querySelector(".downloads");
+    for (const n of Object.keys(atual.urls).concat(Object.keys(atual.textos))) {
+      const a = document.createElement("a"); a.textContent = n; a.download = n;
+      a.href = atual.urls[n] || URL.createObjectURL(new Blob([atual.textos[n]], { type: "text/plain;charset=utf-8" }));
+      d.appendChild(a);
+    }
+  } else {
+    p.innerHTML = '<div class="figs">' + FIGURAS.filter((f) => f[2] === abaAtiva && atual.urls[f[0]])
+      .map((f) => `<figure><img src="${atual.urls[f[0]]}" alt="${f[1]}"><figcaption>${f[1]}</figcaption></figure>`).join("") + "</div>";
+  }
+}
+
+async function carregarExemplo() {
+  const urls = {}, textos = {};
+  for (const [n] of FIGURAS) urls[n] = "exemplo/" + n;
+  delete urls["validacao_boussinesq.png"];
+  for (const n of ["relatorio.txt", "zonas.csv"]) {
+    try { textos[n] = await (await fetch("exemplo/" + n)).text(); } catch (e) {}
+  }
+  atual = { urls, textos }; mostrar();
+}
+
+// ---------------- Worker (Python) ----------------
+const worker = new Worker("worker.js", { type: "module" });
+let inicio = 0, relogio = null;
+worker.onmessage = (ev) => {
+  const m = ev.data;
+  if (m.tipo === "progresso") status(m.texto);
+  else if (m.tipo === "pronto") { $("calcular").disabled = false; $("calcular").textContent = "Calcular"; status("Pronto. Mude os dados e clique em Calcular."); }
+  else if (m.tipo === "erro") { clearInterval(relogio); $("calcular").disabled = false; $("calcular").textContent = "Calcular"; status("Erro: " + m.texto, true); }
+  else if (m.tipo === "resultado") {
+    clearInterval(relogio);
+    for (const u of Object.values(atual.urls)) if (u.startsWith("blob:")) URL.revokeObjectURL(u);
+    const urls = {}, textos = {}, dec = new TextDecoder();
+    for (const [n, bytes] of Object.entries(m.arquivos)) {
+      if (n.endsWith(".png")) urls[n] = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+      else textos[n] = dec.decode(bytes);
+    }
+    atual = { urls, textos };
+    $("origem").innerHTML = `Resultados <b>calculados agora</b> com os seus dados (${m.segundos.toFixed(1)} s).`;
+    $("calcular").disabled = false; $("calcular").textContent = "Calcular";
+    status("Concluído.");
+    mostrar();
+  }
+};
+$("calcular").onclick = () => {
+  const cfg = lerConfig();
+  const erros = validarConfig(cfg);
+  if (erros.length) { status(erros.join("\n"), true); return; }
+  $("calcular").disabled = true; $("calcular").textContent = "Calculando…";
+  inicio = performance.now();
+  relogio = setInterval(() => { $("calcular").textContent = `Calculando… ${((performance.now() - inicio) / 1000).toFixed(0)} s`; }, 500);
+  worker.postMessage({ cfg, validar: $("validar").checked, graficos: true });
+};
+
+desenharCamadas(); atualizarRaio(); carregarExemplo();
+</script>
+</body>
+</html>

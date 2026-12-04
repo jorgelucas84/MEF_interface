@@ -1,0 +1,92 @@
+# MEF axissimétrico para pavimento flexível
+
+Site: **https://SEU-USUARIO.github.io/mef-pavimento/** (troque SEU-USUARIO pelo seu usuário do GitHub)
+
+Programa em Python (`mef_pavimento.py`) que calcula deslocamentos, tensões,
+deformações e energia de deformação dentro de um pavimento em camadas sob a
+carga de uma roda, e faz a ponderação pela área das zonas de compressão,
+tração e cisalhamento.
+
+## Usar no navegador
+
+Abra o site, mude carga, camadas (espessura, E, ν) e clique em **Calcular**.
+O mesmo `mef_pavimento.py` roda dentro do navegador (Pyodide, Python em
+WebAssembly): nada é instalado. Na primeira visita o navegador baixa o Python
+e as bibliotecas (~30 MB, alguns segundos); depois cada cálculo leva ~5–15 s.
+Os resultados abertos de início são os do caso padrão, pré-calculados na pasta
+`exemplo/`.
+
+## Rodar no computador
+
+```bash
+pip install numpy scipy matplotlib
+python mef_pavimento.py                     # dados padrão
+python mef_pavimento.py exemplo_caso.json   # seus dados (edite o JSON)
+python mef_pavimento.py --validar           # inclui a validação com Boussinesq
+```
+
+Saídas na pasta `resultados/`: `relatorio.txt`, `zonas.csv` e as figuras.
+
+## Arquivos
+
+| Arquivo | O que é |
+|---|---|
+| `index.html` | a página do site |
+| `worker.js` | carrega o Python no navegador e roda o cálculo |
+| `mef_pavimento.py` | o programa de elementos finitos |
+| `exemplo_caso.json` | exemplo de arquivo de dados |
+| `exemplo/` | resultados do caso padrão |
+
+## Modelo
+
+* **Axissimétrico (r, z)**: a roda é um círculo de raio *a* com pressão
+  uniforme *q* (padrão: 20,5 kN por roda, q = 0,56 MPa → a = 10,8 cm).
+* **Elementos Q9** (quadriláteros de 9 nós) com integração de Gauss 3×3:
+  representam bem a flexão do revestimento fino e não travam com ν ≈ 0,45.
+* Camadas aderidas, elástico-linear isotrópico.
+  Contornos: u_r = 0 no eixo e na borda r = R; fundo z = H engastado.
+* **Convenção: tração positiva, compressão negativa.** z cresce para baixo.
+
+## O que é calculado
+
+| Grandeza | Definição |
+|---|---|
+| Deslocamentos | u_r, w (deflexão); bacia de deflexão e D0 |
+| Tensões | σr, σz, σθ, τrz; principais σ1 ≥ σ2 ≥ σ3 (σθ incluída) |
+| Cisalhamento máximo | τmax = (σ1 − σ3)/2 |
+| Energia de deformação | W = ½ σ:ε = ∫σ dε (material linear), dividida em volumétrica e distorcional; U = ∫W dV |
+| Respostas críticas | εt na fibra inferior do revestimento, εv no topo do subleito |
+
+### Zonas e ponderação pela área
+
+Em cada camada, cada ponto de Gauss é classificado (as zonas podem se sobrepor):
+
+* **Tração**: σ1 ≥ 10% do maior σ1 da camada
+* **Compressão**: σ3 ≤ 10% do menor σ3 da camada
+* **Cisalhamento**: τmax ≥ 50% do maior τmax da camada
+
+As frações ficam em `"zonas"` no JSON. Para cada zona, o programa integra:
+
+* área da seção r–z: A = ∫dA, e volume de revolução V = ∫2πr dA
+* médias **ponderadas pela área**: ε̄ = ∫ε dA / ∫dA (ε1, ε3, γmax, σ1, τmax)
+* média ponderada pelo volume e a **energia na zona** U = ∫W dV, com a
+  fração da energia da camada que ela concentra
+
+A área (seção r–z) dá o "tamanho" da zona no desenho em corte. O volume pesa
+cada ponto pela circunferência 2πr, que é o que conta fisicamente para a energia.
+
+## Verificações
+
+* **Boussinesq** (semi-espaço homogêneo, carga circular): deflexão no centro com
+  erro de 0,13%; σz e σr no eixo com erro máximo < 1% de q.
+* **Balanço de energia**: ½∫q·w dA (trabalho externo) = ∫W dV (energia interna),
+  3,505 J × 3,506 J no caso padrão.
+
+## Limitações
+
+* Elástico-linear: camadas granulares aparecem com pequena tração (no real, não
+  resistem a tração). Um passo seguinte seria módulo dependente da tensão
+  (modelo resiliente k–θ) ou zerar a tração por iteração.
+* Carga estática de uma roda. Rodado duplo ou eixo completo exige modelo 3D
+  ou superposição.
+* Sem viscoelasticidade (temperatura e velocidade) no revestimento.

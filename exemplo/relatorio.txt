@@ -1,0 +1,50 @@
+MEF AXISSIMÉTRICO — PAVIMENTO FLEXÍVEL (elástico-linear)
+================================================================
+Carga: q = 0.560 MPa, raio a = 10.79 cm, P = 20.50 kN
+Camadas:
+  - Revestimento (CA)      h =     40 mm  E =   3000.0 MPa  ν = 0.30
+  - Base granular          h =    200 mm  E =    300.0 MPa  ν = 0.35
+  - Sub-base               h =    200 mm  E =    150.0 MPa  ν = 0.35
+  - Subleito               h = semi-inf.  E =     80.0 MPa  ν = 0.45
+Malha: 2116 elementos Q9, 8649 nós, R = 3.0 m, H = 4.0 m
+
+RESPOSTAS CRÍTICAS (tração > 0)
+  Deflexão máxima D0 ........................ 0.3867 mm  (38.7 × 0,01 mm)
+  εt máx. na fibra inferior do revestimento .. 243.2 με  (em r = 0.0 cm)
+  εr na fibra inferior, no eixo .............. 243.2 με
+  εv no topo do subleito (z = 44 cm), eixo .. -325.5 με
+
+ZONAS E MÉDIAS PONDERADAS (A = área da seção r–z; V = volume de revolução)
+  ε1 = maior deformação principal, ε3 = menor; γmax = ε1 − ε3
+  médias _A = ∫(·)dA/∫dA ;  médias _V = ∫(·)dV/∫dV ;  U = ∫W dV
+
+ [Revestimento (CA)]
+  zona                                   A(cm²)     V(cm³)  ε1_A(με)  ε3_A(με) γmax_A(με) τmax_A(MPa)     U(J) %U cam.
+  Tração (σ1 ≥ 10% do pico)                29.2       2062     112.3    -171.0      283.3      0.3269    0.089   26.3%
+  Compressão (σ3 ≤ 10% do pico)            88.6       6286      66.4    -151.4      217.8      0.2514    0.281   82.8%
+  Cisalham. (τmax ≥ 50% do pico)           24.6       1016     125.2    -232.6      357.7      0.4127    0.131   38.7%
+  Camada inteira (até R)                 1200.0    1130973       8.9     -16.1       25.0      0.0289    0.339  100.0%
+
+ [Base granular]
+  zona                                   A(cm²)     V(cm³)  ε1_A(με)  ε3_A(με) γmax_A(με) τmax_A(MPa)     U(J) %U cam.
+  Tração (σ1 ≥ 10% do pico)               801.0     124379     132.1    -263.7      395.9      0.0440    1.011   66.6%
+  Compressão (σ3 ≤ 10% do pico)           548.8      47484     206.5    -484.1      690.7      0.0767    1.294   85.3%
+  Cisalham. (τmax ≥ 50% do pico)          200.0       9057     275.0    -756.7     1031.7      0.1146    0.719   47.4%
+  Camada inteira (até R)                 6000.0    5654867      26.3     -56.8       83.1      0.0092    1.518  100.0%
+
+ [Sub-base]
+  zona                                   A(cm²)     V(cm³)  ε1_A(με)  ε3_A(με) γmax_A(με) τmax_A(MPa)     U(J) %U cam.
+  Tração (σ1 ≥ 10% do pico)              1320.7     276615      94.3    -197.9      292.2      0.0162    0.556   89.3%
+  Compressão (σ3 ≤ 10% do pico)          1297.0     264372      95.2    -201.1      296.3      0.0165    0.556   89.2%
+  Cisalham. (τmax ≥ 50% do pico)          292.6      18600     163.9    -375.2      539.1      0.0299    0.191   30.7%
+  Camada inteira (até R)                 6000.0    5654867      25.1     -52.9       78.0      0.0043    0.623  100.0%
+
+ [Subleito]
+  zona                                   A(cm²)     V(cm³)  ε1_A(με)  ε3_A(με) γmax_A(με) τmax_A(MPa)     U(J) %U cam.
+  Tração (σ1 ≥ 10% do pico)               209.2     351869       8.5     -16.6       25.2      0.0007    0.001    0.1%
+  Compressão (σ3 ≤ 10% do pico)         13886.2    4684083      28.9     -64.9       93.8      0.0026    0.684   66.7%
+  Cisalham. (τmax ≥ 50% do pico)          712.9      73330      94.2    -209.7      304.0      0.0084    0.119   11.6%
+  Camada inteira (até R)               106800.0  100656629       7.0     -16.1       23.1      0.0006    1.026  100.0%
+
+Energia de deformação total U = ∫W dV = 3.506 J
+Verificação de energia: ½·∫q·w dA (trabalho externo) = 3.505 J

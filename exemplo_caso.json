@@ -1,0 +1,11 @@
+{
+  "carga": {"q_MPa": 0.56, "P_kN": 20.5},
+  "camadas": [
+    {"nome": "Revestimento (CA)", "h_m": 0.040, "E_MPa": 3000.0, "nu": 0.30, "nz": 10},
+    {"nome": "Base granular",     "h_m": 0.200, "E_MPa": 300.0,  "nu": 0.35, "nz": 10},
+    {"nome": "Sub-base",          "h_m": 0.200, "E_MPa": 150.0,  "nu": 0.35, "nz": 8},
+    {"nome": "Subleito",          "h_m": null,  "E_MPa": 80.0,   "nu": 0.45, "nz": 18}
+  ],
+  "zonas": {"frac_tracao": 0.10, "frac_compressao": 0.10, "frac_cis": 0.50},
+  "saida": "resultados"
+}

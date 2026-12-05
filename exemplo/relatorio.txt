@@ -14,6 +14,17 @@ RESPOSTAS CRÍTICAS (tração > 0)
   εr na fibra inferior, no eixo .............. 243.2 με
   εv no topo do subleito (z = 44 cm), eixo .. -325.5 με
 
+PONTOS DE LEITURA (tração > 0; z = profundidade; camada usada no ponto)
+  Deflexão D0 (superfície): r = 0.0 cm, z = 0.0 cm [Revestimento (CA)]
+      w = 0.3867 mm  u_r = 0.0000 mm  |  εr = -353.0  εz = 163.7  εθ = -353.0  γrz = 0.2 με
+      σr = -1.7531  σz = -0.5608  σθ = -1.7531  τrz = 0.0002  τmax = 0.5961 MPa  |  W = 572.9 J/m³
+  Fibra inferior do revestimento: r = 0.0 cm, z = 4.0 cm [Revestimento (CA)]
+      w = 0.3833 mm  u_r = 0.0000 mm  |  εr = 243.2  εz = -320.1  εθ = 243.2  γrz = 0.0 με
+      σr = 0.8489  σz = -0.4509  σθ = 0.8489  τrz = 0.0000  τmax = 0.6499 MPa  |  W = 278.6 J/m³
+  Topo do subleito: r = 0.0 cm, z = 44.0 cm [Subleito]
+      w = 0.1589 mm  u_r = 0.0000 mm  |  εr = 146.8  εz = -325.5  εθ = 146.8  γrz = -0.0 με
+      σr = 0.0002  σz = -0.0258  σθ = 0.0002  τrz = -0.0000  τmax = 0.0130 MPa  |  W = 4.2 J/m³
+
 ZONAS E MÉDIAS PONDERADAS (A = área da seção r–z; V = volume de revolução)
   ε1 = maior deformação principal, ε3 = menor; γmax = ε1 − ε3
   médias _A = ∫(·)dA/∫dA ;  médias _V = ∫(·)dV/∫dV ;  U = ∫W dV
@@ -45,6 +56,11 @@ ZONAS E MÉDIAS PONDERADAS (A = área da seção r–z; V = volume de revoluçã
   Compressão (σ3 ≤ 10% do pico)         13886.2    4684083      28.9     -64.9       93.8      0.0026    0.684   66.7%
   Cisalham. (τmax ≥ 50% do pico)          712.9      73330      94.2    -209.7      304.0      0.0084    0.119   11.6%
   Camada inteira (até R)               106800.0  100656629       7.0     -16.1       23.1      0.0006    1.026  100.0%
+
+INTERFACES ENTRE CAMADAS
+  Revestimento (CA) / Base granular        colada (nós compartilhados)
+  Base granular / Sub-base                 colada (nós compartilhados)
+  Sub-base / Subleito                      colada (nós compartilhados)
 
 Energia de deformação total U = ∫W dV = 3.506 J
 Verificação de energia: ½·∫q·w dA (trabalho externo) = 3.505 J

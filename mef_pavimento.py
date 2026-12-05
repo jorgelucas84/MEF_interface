@@ -85,8 +85,77 @@ CONFIG_PADRAO = {
         # cisalhamento: τmax >= frac_cis * (maior τmax da camada)
         "frac_cis": 0.50,
     },
+    # Interfaces entre camadas (de cima para baixo; uma a menos que as camadas).
+    # "colada": nós compartilhados (aderência total, como antes).
+    # "goodman": elemento de interface de espessura nula (Goodman, Taylor &
+    #   Brekke, 1968) com rigidez tangencial Kt e normal Kn (MPa/mm):
+    #   τ = Kt·Δu_r ,  σn = Kn·Δw ,  Δ = deslocamento de baixo − de cima.
+    #   Kt grande -> colada; Kt -> 0 -> lisa (desliza sem atrito).
+    # Lista vazia ou menor = as que faltam ficam "colada".
+    "interfaces": [],
+    # Pontos de leitura dos resultados. r_m = distância ao centro da roda;
+    # ref = referência da profundidade: "superficie", "fundo:i" (fundo da
+    # camada i), "topo:i" (topo da camada i) ou "absoluto"; z = ref + dz_m.
+    # Num ponto sobre uma interface vale a camada da referência
+    # (fundo:i -> camada i, por cima; topo:i -> camada i, por baixo).
+    # None = os três pontos clássicos, no eixo da roda (r = 0).
+    "pontos": None,
+    # Temperatura do revestimento asfáltico (opcional). Se T_C for None, usa o
+    # E_MPa da camada como está. Senão o E da camada "camada" é recalculado:
+    #   * com dados de ensaio [[T, E], ...]: interpolação linear de log10(E) em T
+    #   * sem dados: log10 E(T) = log10 E_ref − k·(T − T_ref)
+    #     (k = 0,03/°C ≈ o módulo cai à metade a cada 10 °C; ajuste com o seu ensaio)
+    "temperatura": {
+        "T_C": None,
+        "camada": 0,
+        "E_ref_MPa": 3000.0,
+        "T_ref_C": 25.0,
+        "k_log_por_C": 0.03,
+        "ensaio": [],
+    },
+    # Janela dos gráficos (zoom): largura r e profundidade z mostradas, em m.
+    # None = automático (r até 1 m; z até 40 cm abaixo do topo do subleito).
+    "graficos": {"r_max_m": None, "z_max_m": None},
     "saida": "resultados",
 }
+
+
+def modulo_temperatura(cfg):
+    """aplica a temperatura ao módulo do revestimento; devolve o E usado (ou None)"""
+    t = cfg.get("temperatura") or {}
+    T = t.get("T_C")
+    if T is None:
+        return None
+    pares = sorted((float(a), float(b)) for a, b in (t.get("ensaio") or []))
+    if len(pares) >= 2:
+        Ts = np.array([p[0] for p in pares]); lE = np.log10([p[1] for p in pares])
+        # interpola dentro da faixa e extrapola com a inclinação das pontas
+        if T <= Ts[0]:
+            lg = lE[0] + (T - Ts[0]) * (lE[1] - lE[0]) / (Ts[1] - Ts[0])
+        elif T >= Ts[-1]:
+            lg = lE[-1] + (T - Ts[-1]) * (lE[-1] - lE[-2]) / (Ts[-1] - Ts[-2])
+        else:
+            lg = np.interp(T, Ts, lE)
+        E = 10 ** lg
+        t["origem"] = f"dados de ensaio ({len(pares)} pontos)"
+    else:
+        E = t["E_ref_MPa"] * 10 ** (-t["k_log_por_C"] * (T - t["T_ref_C"]))
+        t["origem"] = (f"log10 E = log10 {t['E_ref_MPa']:g} − {t['k_log_por_C']:g}·(T − {t['T_ref_C']:g})")
+    E = float(E)
+    cfg["camadas"][t.get("camada", 0)]["E_MPa"] = E
+    t["E_calc_MPa"] = E
+    return E
+
+
+def janela(cfg):
+    """(r_max, z_max) da janela dos gráficos"""
+    g = cfg.get("graficos") or {}
+    cams = cfg["camadas"]
+    zsub = sum(c["h_m"] for c in cams[:-1])
+    H = cfg["dominio"]["H_m"]
+    r = g.get("r_max_m") or 1.0
+    z = g.get("z_max_m") or (zsub + 0.4)
+    return min(float(r), cfg["dominio"]["R_m"]), min(float(z), H)
 
 
 def mesclar(base, novo):
@@ -172,8 +241,68 @@ def gerar_malha(cfg):
             conn[e] = ids
             lay[e] = lay_of_ez[ez]
             e += 1
+    # --- interfaces de Goodman: duplica os nós da linha da interface para a
+    # camada de baixo e cria elementos de interface de 6 nós (3 em cima, 3 embaixo)
+    n_orig = len(coords)
+    interf = []
+    lista = cfg.get("interfaces") or []
+    ez_cum = np.cumsum([c["nz"] for c in cams])
+    for i in range(len(cams) - 1):
+        it = lista[i] if i < len(lista) and lista[i] else {}
+        if it.get("tipo", "colada") != "goodman":
+            continue
+        row = 2 * int(ez_cum[i])                      # linha da grade na interface
+        cima = row * nR + np.arange(nR)
+        novos = len(coords) + np.arange(nR)
+        coords = np.vstack([coords, coords[cima]])
+        mapa = np.arange(len(coords)); mapa[cima] = novos
+        abaixo = lay == i + 1
+        conn[abaixo] = mapa[conn[abaixo]]
+        kt = max(float(it.get("kt_MPa_mm", 1.0)), 1e-9) * 1e3   # MPa/mm -> MPa/m
+        kn = max(float(it.get("kn_MPa_mm", 1e4)), 1e-9) * 1e3
+        segs = np.array([[cima[2 * er + k] for k in range(3)] + [novos[2 * er + k] for k in range(3)]
+                         for er in range(ner)])
+        interf.append(dict(indice=i, z=float(coords[cima[0], 1]), kt=kt, kn=kn, segs=segs,
+                           cima=cima, baixo=novos,
+                           nome=f"{cams[i]['nome']} / {cams[i + 1]['nome']}"))
     return dict(coords=coords, conn=conn, lay=lay, nR=nR, nZ=nZ, ner=ner, nez=nez,
-                r_v=r_v, z_v=z_v)
+                r_v=r_v, z_v=z_v, n_orig=n_orig, interfaces=interf)
+
+
+def rigidez_interface(coords, it):
+    """matrizes (nseg, 12, 12) dos elementos de interface axissimétricos"""
+    segs = it["segs"]
+    r0 = coords[segs[:, 0], 0]; r1 = coords[segs[:, 2], 0]
+    N, _ = lagr1d(g3)                                  # (3 pontos, 3 nós)
+    Ke = np.zeros((len(segs), 12, 12))
+    Dk = np.diag([it["kt"], it["kn"]])
+    for p in range(3):
+        rp = 0.5 * (r0 + r1) + 0.5 * (r1 - r0) * g3[p]
+        peso = w3[p] * 0.5 * (r1 - r0) * 2 * np.pi * rp           # dA de revolução
+        B = np.zeros((2, 12))                          # Δ = u(baixo) − u(cima)
+        for k in range(3):
+            B[0, 2 * k] = -N[p, k]; B[1, 2 * k + 1] = -N[p, k]
+            B[0, 6 + 2 * k] = N[p, k]; B[1, 6 + 2 * k + 1] = N[p, k]
+        Ke += np.einsum("ai,ab,bj->ij", B, Dk, B)[None] * peso[:, None, None]
+    return Ke
+
+
+def resultados_interface(res):
+    """deslizamento Δu_r, abertura Δw, τ e σn nos nós de cada interface, e a energia"""
+    coords, U = res["malha"]["coords"], res["U"]
+    out = []
+    for it in res["malha"]["interfaces"]:
+        c, b = it["cima"], it["baixo"]
+        dur = U[2 * b] - U[2 * c]; dw = U[2 * b + 1] - U[2 * c + 1]
+        segs = it["segs"]
+        Ke = rigidez_interface(coords, it)
+        dof = np.empty((len(segs), 12), int); dof[:, 0::2] = 2 * segs; dof[:, 1::2] = 2 * segs + 1
+        Ue = U[dof]
+        E = 0.5 * np.einsum("ei,eij,ej->", Ue, Ke, Ue) * 1e6     # J
+        out.append(dict(nome=it["nome"], z=it["z"], kt=it["kt"], kn=it["kn"],
+                        r=coords[c, 0], slip=dur, abertura=dw,
+                        tau=it["kt"] * dur, sn=it["kn"] * dw, U_J=E))
+    return out
 
 
 # ----------------------------------------------------------------------------
@@ -247,6 +376,7 @@ def resolver(cfg):
     car = cfg["carga"]
     if car.get("a_m") is None:
         car["a_m"] = float(np.sqrt(car["P_kN"] * 1e-3 / (np.pi * car["q_MPa"])))
+    modulo_temperatura(cfg)
     a, q = car["a_m"], car["q_MPa"]
     malha = gerar_malha(cfg)
     coords, conn, lay = malha["coords"], malha["conn"], malha["lay"]
@@ -268,7 +398,14 @@ def resolver(cfg):
     dofs[:, 1::2] = 2 * conn + 1
     I = np.repeat(dofs, 18, axis=1).ravel()
     Jx = np.tile(dofs, (1, 18)).ravel()
-    K = sp.coo_matrix((Ke.ravel(), (I, Jx)), shape=(2 * nn, 2 * nn)).tocsr()
+    vals, II, JJ = [Ke.ravel()], [I], [Jx]
+    for it in malha["interfaces"]:
+        Ki = rigidez_interface(coords, it)
+        d = np.empty((len(it["segs"]), 12), dtype=int)
+        d[:, 0::2] = 2 * it["segs"]; d[:, 1::2] = 2 * it["segs"] + 1
+        vals.append(Ki.ravel()); II.append(np.repeat(d, 12, axis=1).ravel()); JJ.append(np.tile(d, (1, 12)).ravel())
+    K = sp.coo_matrix((np.concatenate(vals), (np.concatenate(II), np.concatenate(JJ))),
+                      shape=(2 * nn, 2 * nn)).tocsr()
 
     # --- carga: pressão q (MN/m²) para baixo (+z) em r <= a, z = 0
     F = np.zeros(2 * nn)
@@ -408,6 +545,78 @@ def analisar_zonas(res):
     return tabela, pontos
 
 
+def pontos_padrao(cfg):
+    return [
+        {"nome": "Deflexão D0 (superfície)", "r_m": 0.0, "ref": "superficie", "dz_m": 0.0},
+        {"nome": "Fibra inferior do revestimento", "r_m": 0.0, "ref": "fundo:0", "dz_m": 0.0},
+        {"nome": "Topo do subleito", "r_m": 0.0, "ref": "topo:-1", "dz_m": 0.0},
+    ]
+
+
+def ler_pontos(res):
+    """avalia deslocamentos, tensões, deformações e energia em pontos (r, z)
+    quaisquer (média dos elementos da camada que contêm o ponto)"""
+    cfg, m = res["cfg"], res["malha"]
+    cams = cfg["camadas"]
+    coords, conn, lay, U = m["coords"], m["conn"], m["lay"], res["U"]
+    r_v, z_v, ner = m["r_v"], m["z_v"], m["ner"]
+    topos = np.r_[0.0, np.cumsum([c["h_m"] for c in cams[:-1]])]
+    H = coords[:, 1].max()
+    fundos = np.r_[topos[1:], H]
+    pts = cfg.get("pontos") or pontos_padrao(cfg)
+    out = []
+    for p in pts:
+        ref = str(p.get("ref", "absoluto")); dz = float(p.get("dz_m") or 0.0)
+        Lref = None
+        if ref == "superficie":
+            z0, Lref = 0.0, 0
+        elif ref.startswith("fundo:") or ref.startswith("topo:"):
+            Lref = int(ref.split(":")[1])
+            if Lref < 0:
+                Lref += len(cams)
+            Lref = min(max(Lref, 0), len(cams) - 1)
+            z0 = fundos[Lref] if ref.startswith("fundo:") else topos[Lref]
+        else:
+            z0 = 0.0
+        z = min(max(z0 + dz, 0.0), H); r = min(max(float(p.get("r_m") or 0.0), 0.0), cfg["dominio"]["R_m"])
+        tol = 1e-9
+        if Lref is not None and topos[Lref] - tol <= z <= fundos[Lref] + tol:
+            L = Lref
+        else:
+            L = int(np.searchsorted(fundos, z - tol))
+            L = min(L, len(cams) - 1)
+        e_all = np.arange(len(conn)); ez = e_all // ner; er = e_all % ner
+        sel = ((lay == L) & (r_v[er] - tol <= r) & (r <= r_v[er + 1] + tol)
+               & (z_v[ez] - tol <= z) & (z <= z_v[ez + 1] + tol))
+        els = np.where(sel)[0]
+        if len(els) == 0:
+            continue
+        acc = []
+        for e in els:
+            r0, r1 = r_v[er[e]], r_v[er[e] + 1]; za, zb = z_v[ez[e]], z_v[ez[e] + 1]
+            xi = np.clip(2 * (r - r0) / (r1 - r0) - 1, -1, 1); eta = np.clip(2 * (z - za) / (zb - za) - 1, -1, 1)
+            X = coords[conn[e]][None]
+            B, _, _ = matriz_B(X, np.array([xi]), np.array([eta]))
+            dof = np.empty(18, int); dof[0::2] = 2 * conn[e]; dof[1::2] = 2 * conn[e] + 1
+            Ue = U[dof]
+            eps = B[0, 0] @ Ue
+            D = matriz_D(np.array([res["Eel"][e]]), np.array([res["nuel"][e]]))[0]
+            N, _, _ = forma_q9(np.array([xi]), np.array([eta]))
+            acc.append(np.r_[N[0] @ Ue[0::2], N[0] @ Ue[1::2], eps, D @ eps])
+        v = np.mean(acc, 0)
+        ur, w, eps, sig = v[0], v[1], v[2:6], v[6:10]
+        s1, s2, s3, tm = principais(sig)
+        eT = eps.copy(); eT[3] *= 0.5
+        e1, e2, e3, _ = principais(eT)
+        W, _, Wd = energia(sig, eps)
+        out.append(dict(nome=p.get("nome") or f"ponto {len(out) + 1}", r_m=r, z_m=z, camada=cams[L]["nome"],
+                        w_mm=w * 1e3, ur_mm=ur * 1e3,
+                        sig_r=sig[0], sig_z=sig[1], sig_t=sig[2], tau_rz=sig[3],
+                        eps_r=eps[0], eps_z=eps[1], eps_t=eps[2], gam_rz=eps[3],
+                        eps1=e1, eps3=e3, sig1=s1, sig3=s3, tau_max=tm, W_Jm3=W * 1e6))
+    return out
+
+
 def respostas_criticas(res):
     cfg = res["cfg"]
     coords, U = res["malha"]["coords"], res["U"]
@@ -515,10 +724,11 @@ def graficos(res, crit, pontos, pasta):
         ax.set_title(titulo)
         plt.colorbar(cs, ax=ax, shrink=0.85)
 
+    jan_r, jan_z = janela(cfg)
     # 1) campos: vista geral e zoom no revestimento
     for nome, (campo, titulo, tipo) in campos.items():
         fig, axs = plt.subplots(1, 2, figsize=(12, 4.2), gridspec_kw={"width_ratios": [1, 1.4]})
-        contorno(axs[0], campo, titulo + " — visão geral", tipo, zmax=1.2, rmax=1.0)
+        contorno(axs[0], campo, titulo + " — visão geral", tipo, zmax=jan_z, rmax=jan_r)
         h1 = cams[0]["h_m"]
         contorno(axs[1], campo, titulo + " — revestimento", tipo, zmax=h1 * 1.0, rmax=max(4 * a, 0.4))
         axs[1].set_aspect("auto")
@@ -594,7 +804,7 @@ def graficos(res, crit, pontos, pasta):
         for zi in zint:
             ax.axhline(zi, color="#999", lw=0.6)
         ax.set_xlabel(xl); ax.grid(alpha=0.3); ax.axvline(0, color="#888", lw=0.8)
-    axs[0].set_ylim(1.0, 0); axs[0].set_ylabel("profundidade z (m)")
+    axs[0].set_ylim(jan_z, 0); axs[0].set_ylabel("profundidade z (m)")
     axs[0].set_title("Tensões no eixo (— σz, -- σr)")
     axs[1].set_title("Deformações no eixo (— εz, -- εr)")
     axs[2].set_title("Energia de deformação no eixo")
@@ -609,7 +819,7 @@ def graficos(res, crit, pontos, pasta):
     polys = coords[conn[:, [0, 2, 8, 6]]]
     R_dom, H_dom = cfg["dominio"]["R_m"], coords[:, 1].max()
     fig, axs = plt.subplots(1, 2, figsize=(13, 5), gridspec_kw={"width_ratios": [1, 1.5]})
-    for ax, (rx, zx, tit) in zip(axs, [(R_dom, H_dom, "domínio completo"), (1.0, min(zint[-1] + 0.4, H_dom) if len(zint) else 0.8, "zoom perto da roda")]):
+    for ax, (rx, zx, tit) in zip(axs, [(R_dom, H_dom, "domínio completo"), (jan_r, jan_z, "zoom perto da roda")]):
         pc = PolyCollection(polys, facecolors=[cores[l % 5] for l in lay], edgecolors="#555", linewidths=0.25)
         ax.add_collection(pc)
         ax.plot([0, a], [0, 0], color="#c0392b", lw=4, solid_capstyle="butt", clip_on=False)
@@ -618,7 +828,35 @@ def graficos(res, crit, pontos, pasta):
     axs[0].text(R_dom * 0.03, H_dom * 0.97, "fundo engastado; u_r = 0 no eixo e em r = R", fontsize=8, va="bottom")
     axs[1].legend(handles=[Patch(fc=cores[L % 5], ec="#555", label=cams[L]["nome"]) for L in range(nl)], loc="lower right", fontsize=8)
     fig.suptitle(f"Malha de elementos finitos: {len(conn)} elementos Q9, {len(coords)} nós, R = {R_dom:g} m, H = {H_dom:g} m")
+    # interfaces de Goodman destacadas na malha
+    for ax in axs:
+        for it in res["malha"]["interfaces"]:
+            ax.axhline(it["z"], color="#7a1fa2", lw=2.2)
+    if res["malha"]["interfaces"]:
+        axs[1].text(jan_r * 0.98, res["malha"]["interfaces"][0]["z"], "interface de Goodman ", color="#7a1fa2",
+                    ha="right", va="bottom", fontsize=8)
     fig.tight_layout(); fig.savefig(os.path.join(pasta, "malha.png"), dpi=150); plt.close(fig)
+
+    # 6b) interfaces de Goodman: deslizamento e tensão de cisalhamento
+    ints = resultados_interface(res)
+    if ints:
+        fig, axs2 = plt.subplots(1, 3, figsize=(13, 4))
+        cores_i = ["#7a1fa2", "#1f5f99", "#c26a1b", "#2e8b57"]
+        for k, it in enumerate(ints):
+            m = it["r"] <= jan_r
+            lab = f"{it['nome']} (Kt = {0 if it['kt'] < 1e-3 else it['kt']/1e3:g} MPa/mm)"
+            axs2[0].plot(it["r"][m], it["slip"][m] * 1e3, color=cores_i[k % 4], lw=2, label=lab)
+            axs2[1].plot(it["r"][m], it["tau"][m], color=cores_i[k % 4], lw=2, label=lab)
+            axs2[2].plot(it["r"][m], it["sn"][m], color=cores_i[k % 4], lw=2, label=lab)
+        for ax, yl, t in zip(axs2, ["Δu_r (mm)", "τ (MPa)", "σn (MPa)  [tração > 0]"],
+                             ["Deslizamento na interface (baixo − cima)", "Tensão de cisalhamento τ = Kt·Δu_r",
+                              "Tensão normal σn = Kn·Δw"]):
+            ax.axhline(0, color="#888", lw=0.8); ax.axvline(a, color="#c0392b", lw=0.8, ls="--")
+            ax.set_xlabel("r (m)"); ax.set_ylabel(yl); ax.set_title(t); ax.grid(alpha=0.3)
+        axs2[0].legend(fontsize=8)
+        fig.tight_layout(); fig.savefig(os.path.join(pasta, "interfaces.png"), dpi=150); plt.close(fig)
+    elif os.path.exists(os.path.join(pasta, "interfaces.png")):
+        os.remove(os.path.join(pasta, "interfaces.png"))
 
     # 7) malha deformada com zonas de tração, compressão e cisalhamento em todas as camadas
     malha_deformada(res, pontos, pasta)
@@ -639,8 +877,8 @@ def malha_deformada(res, pontos, pasta):
     ur, w = U[0::2], U[1::2]
     zint = np.cumsum([c["h_m"] for c in cams[:-1]])
     H = coords[:, 1].max()
-    zmax = min((zint[-1] if len(zint) else 0.4) + 0.4, H)
-    rmax = 1.0
+    rmax, zmax = janela(cfg)
+    pts_leit = ler_pontos(res)
     fator = 0.06 * zmax / max(np.abs(w).max(), 1e-15)
     fator = float(f"{fator:.1g}") if fator < 10 else float(round(fator, -int(np.floor(np.log10(fator)))))
     defo = coords + fator * np.c_[ur, w]
@@ -675,8 +913,12 @@ def malha_deformada(res, pontos, pasta):
         for zi in zint:
             ax.axhline(zi, color="#999", lw=0.6, ls=":")
         # superfície e interfaces deformadas
+        n0 = res["malha"]["n_orig"]
+        for it in res["malha"]["interfaces"]:
+            bb = it["baixo"]
+            ax.plot(defo[bb, 0], defo[bb, 1], color="#7a1fa2", lw=1.2, ls="--")
         for zi in [0.0] + list(zint):
-            ids = np.where(np.abs(coords[:, 1] - zi) < 1e-9)[0]
+            ids = np.where(np.abs(coords[:n0, 1] - zi) < 1e-9)[0]
             ids = ids[np.argsort(coords[ids, 0])]
             ax.plot(defo[ids, 0], defo[ids, 1], color="#222", lw=1.4)
             if zi == 0.0:
@@ -685,8 +927,16 @@ def malha_deformada(res, pontos, pasta):
         topo = np.r_[0.0, zint]
         for L, c in enumerate(cams):
             zb = zint[L] if L < len(zint) else zmax
+            if topo[L] >= zmax:
+                continue
             zm = 0.5 * (topo[L] + min(zb, zmax))
             ax.text(rmax * 1.01, zm, c["nome"], fontsize=8, va="center", ha="left", clip_on=False)
+        for k, pt in enumerate(pts_leit):
+            if pt["r_m"] <= rmax and pt["z_m"] <= zmax:
+                xd, zd = pt["r_m"] + fator * pt["ur_mm"] / 1e3, pt["z_m"] + fator * pt["w_mm"] / 1e3
+                ax.plot(xd, zd, "o", ms=7, mfc="white", mec="black", mew=1.4, zorder=5)
+                ax.annotate(str(k + 1), (xd, zd), xytext=(5, 4), textcoords="offset points", fontsize=8,
+                            fontweight="bold", zorder=6)
         ax.set_xlim(0, rmax); ax.set_ylim(zmax, -0.03 * zmax)
         ax.set_xlabel("r (m)"); ax.set_ylabel("profundidade z (m)")
         ax.set_title(titulo)
@@ -728,6 +978,9 @@ def relatorio(res, crit, tabela, pasta):
     L.append("=" * 64)
     L.append(f"Carga: q = {car['q_MPa']:.3f} MPa, raio a = {car['a_m']*100:.2f} cm, "
              f"P = {car['q_MPa']*np.pi*car['a_m']**2*1e3:.2f} kN")
+    t = cfg.get("temperatura") or {}
+    if t.get("T_C") is not None:
+        L.append(f"Temperatura do revestimento: T = {t['T_C']:g} °C -> E = {t['E_calc_MPa']:.0f} MPa ({t['origem']})")
     L.append("Camadas:")
     for c in cfg["camadas"]:
         h = "semi-inf." if c["h_m"] is None else f"{c['h_m']*1000:.0f} mm"
@@ -741,6 +994,15 @@ def relatorio(res, crit, tabela, pasta):
     L.append(f"  εt máx. na fibra inferior do revestimento .. {crit['et_max']*1e6:.1f} με  (em r = {crit['r_et_max']*100:.1f} cm)")
     L.append(f"  εr na fibra inferior, no eixo .............. {crit['er_fibra'][0]*1e6:.1f} με")
     L.append(f"  εv no topo do subleito (z = {crit['z_subleito']*100:.0f} cm), eixo .. {crit['ev_subleito']*1e6:.1f} με")
+    L.append("")
+    pts = ler_pontos(res)
+    L.append("PONTOS DE LEITURA (tração > 0; z = profundidade; camada usada no ponto)")
+    for p in pts:
+        L.append(f"  {p['nome']}: r = {p['r_m']*100:.1f} cm, z = {p['z_m']*100:.1f} cm [{p['camada']}]")
+        L.append(f"      w = {p['w_mm']:.4f} mm  u_r = {p['ur_mm']:.4f} mm  |  εr = {p['eps_r']*1e6:.1f}  εz = {p['eps_z']*1e6:.1f}"
+                 f"  εθ = {p['eps_t']*1e6:.1f}  γrz = {p['gam_rz']*1e6:.1f} με")
+        L.append(f"      σr = {p['sig_r']:.4f}  σz = {p['sig_z']:.4f}  σθ = {p['sig_t']:.4f}  τrz = {p['tau_rz']:.4f}"
+                 f"  τmax = {p['tau_max']:.4f} MPa  |  W = {p['W_Jm3']:.1f} J/m³")
     L.append("")
     L.append("ZONAS E MÉDIAS PONDERADAS (A = área da seção r–z; V = volume de revolução)")
     L.append("  ε1 = maior deformação principal, ε3 = menor; γmax = ε1 − ε3")
@@ -756,8 +1018,27 @@ def relatorio(res, crit, tabela, pasta):
                  f"{t['eps3_medA']*1e6:10.1f}{t['gmax_medA']*1e6:11.1f}{t['tmax_medA']:12.4f}"
                  f"{t['U_J']:9.3f}{t['frac_U_camada']*100:7.1f}%")
     Ut = sum(t["U_J"] for t in tabela if t["zona"].startswith("Camada"))
+    ints = resultados_interface(res)
     L.append("")
-    L.append(f"Energia de deformação total U = ∫W dV = {Ut:.3f} J")
+    L.append("INTERFACES ENTRE CAMADAS")
+    gd = {mi["indice"]: it for mi, it in zip(res["malha"]["interfaces"], ints)}
+    for i in range(len(cfg["camadas"]) - 1):
+        nome = f"{cfg['camadas'][i]['nome']} / {cfg['camadas'][i + 1]['nome']}"
+        if i not in gd:
+            L.append(f"  {nome:<40s} colada (nós compartilhados)")
+            continue
+        it = gd[i]
+        k = int(np.argmax(np.abs(it["slip"]))); j = int(np.argmax(np.abs(it["tau"])))
+        ktx = "0 (lisa)" if it["kt"] < 1e-3 else f"{it['kt']/1e3:g}"
+        L.append(f"  {it['nome']:<40s} Goodman: Kt = {ktx} MPa/mm, Kn = {it['kn']/1e3:g} MPa/mm")
+        L.append(f"      deslizamento máx. |Δu_r| = {abs(it['slip'][k])*1e3:.4f} mm (r = {it['r'][k]*100:.1f} cm);"
+                 f"  |τ| máx. = {abs(it['tau'][j]):.4f} MPa (r = {it['r'][j]*100:.1f} cm);"
+                 f"  energia = {it['U_J']:.4f} J")
+    Ui = sum(it["U_J"] for it in ints)
+    L.append("")
+    if ints:
+        L.append(f"Energia de deformação: camadas ∫W dV = {Ut:.3f} J + interfaces {Ui:.3f} J = {Ut + Ui:.3f} J")
+    L.append(f"Energia de deformação total U = ∫W dV = {Ut + Ui:.3f} J")
     texto = "\n".join(L)
     with open(os.path.join(pasta, "relatorio.txt"), "w", encoding="utf-8") as f:
         f.write(texto + "\n")
@@ -765,6 +1046,12 @@ def relatorio(res, crit, tabela, pasta):
     import csv
     chaves = ["camada", "zona", "A_cm2", "V_cm3", "eps1_medA", "eps3_medA", "gmax_medA", "s1_medA",
               "tmax_medA", "eps1_medV", "W_medV", "U_J", "U_dist_J", "frac_U_camada"]
+    chp = ["nome", "r_m", "z_m", "camada", "w_mm", "ur_mm", "eps_r", "eps_z", "eps_t", "gam_rz", "eps1", "eps3",
+           "sig_r", "sig_z", "sig_t", "tau_rz", "sig1", "sig3", "tau_max", "W_Jm3"]
+    with open(os.path.join(pasta, "pontos.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=chp); w.writeheader()
+        for p in pts:
+            w.writerow({k: p[k] for k in chp})
     with open(os.path.join(pasta, "zonas.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=chaves); w.writeheader()
         for t in tabela:

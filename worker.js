@@ -12,6 +12,19 @@ import mef_pavimento as m
 def _etapa(txt):
     js.postMessage(js.JSON.parse(json.dumps({"tipo": "progresso", "texto": txt})))
 
+_ultimo = {}
+
+def redesenhar(jan_json):
+    if not _ultimo:
+        raise RuntimeError("Calcule primeiro")
+    res = _ultimo["res"]
+    res["cfg"]["graficos"] = json.loads(jan_json)
+    pasta = "/saida"
+    _etapa("Redesenhando as figuras com a nova janela…")
+    with contextlib.redirect_stdout(io.StringIO()):
+        m.graficos(res, _ultimo["crit"], _ultimo["pontos"], pasta)
+    return sorted(os.listdir(pasta))
+
 def rodar(cfg_json, validar, graficos):
     cfg = m.mesclar(m.CONFIG_PADRAO, json.loads(cfg_json))
     pasta = "/saida"
@@ -29,6 +42,7 @@ def rodar(cfg_json, validar, graficos):
         crit = m.respostas_criticas(res)
         tabela, pontos = m.analisar_zonas(res)
         texto = m.relatorio(res, crit, tabela, pasta)
+        _ultimo.update(res=res, crit=crit, pontos=pontos)
         Wext = m.trabalho_externo(res)
         extra = f"Verificação de energia: ½·∫q·w dA (trabalho externo) = {Wext:.3f} J"
         with open(os.path.join(pasta, "relatorio.txt"), "a", encoding="utf-8") as f:
@@ -55,15 +69,21 @@ const prontoP = iniciar().catch((e) => postMessage({ tipo: "erro", texto: String
 onmessage = async (ev) => {
   await prontoP;
   if (!pyodide) return;
-  const { cfg, validar, graficos } = ev.data;
+  const { acao, cfg, validar, graficos, janela } = ev.data;
   const t0 = performance.now();
   try {
-    const rodar = pyodide.globals.get("rodar");
-    const nomes = rodar(JSON.stringify(cfg), !!validar, graficos !== false).toJs();
-    rodar.destroy();
+    let nomes;
+    if (acao === "redesenhar") {
+      const f = pyodide.globals.get("redesenhar");
+      nomes = f(JSON.stringify(janela)).toJs(); f.destroy();
+    } else {
+      const rodar = pyodide.globals.get("rodar");
+      nomes = rodar(JSON.stringify(cfg), !!validar, graficos !== false).toJs();
+      rodar.destroy();
+    }
     const arquivos = {};
     for (const n of nomes) arquivos[n] = pyodide.FS.readFile("/saida/" + n);
-    postMessage({ tipo: "resultado", arquivos, segundos: (performance.now() - t0) / 1000 });
+    postMessage({ tipo: "resultado", acao: acao || "calcular", arquivos, segundos: (performance.now() - t0) / 1000 });
   } catch (e) {
     postMessage({ tipo: "erro", texto: String(e) });
   }

@@ -49,6 +49,19 @@
   .rolagem { overflow:auto; border:1px solid var(--linha); border-radius:10px; }
   details summary { cursor:pointer; font-size:14px; font-weight:600; }
   small.dica { color:var(--suave); font-size:12px; }
+  textarea { width:100%; font:12px ui-monospace, Menlo, monospace; border:1px solid var(--linha); border-radius:6px; padding:5px; }
+  .janela { display:flex; flex-wrap:wrap; align-items:end; gap:10px; background:#fff; border:1px solid var(--linha); border-radius:10px; padding:10px 14px; margin-top:14px; }
+  .janela div { width:190px; }
+  .tcalc { font-size:13px; margin-top:8px; }
+  .tcalc b { font-size:15px; }
+  input:disabled { background:#eef1f4; color:#777; }
+  .figs img { cursor:zoom-in; }
+  #lupa { position:fixed; inset:0; background:rgba(20,25,32,.92); display:none; z-index:50; overflow:hidden; cursor:grab; }
+  #lupa.aberta { display:block; }
+  #lupa img { position:absolute; left:0; top:0; transform-origin:0 0; user-select:none; -webkit-user-drag:none; max-width:none; background:#fff; }
+  #lupa .barra { position:absolute; top:10px; right:12px; display:flex; gap:6px; z-index:2; }
+  #lupa .barra button { background:#fff; }
+  #lupa .ajuda { position:absolute; left:12px; bottom:10px; color:#dde; font-size:13px; z-index:2; }
 </style>
 </head>
 <body>
@@ -68,6 +81,23 @@
     </div>
 
     <div class="cartao">
+      <h2>Temperatura do revestimento</h2>
+      <label style="display:block;margin-bottom:8px"><input type="checkbox" id="usarT"> Calcular o E do revestimento pela temperatura</label>
+      <div class="grade2">
+        <div><label>Temperatura T (°C)</label><input type="number" id="T" step="1" value="25"></div>
+        <div></div>
+        <div><label>E de referência (MPa)</label><input type="number" id="Eref" step="100" value="3000"></div>
+        <div><label>a T de referência (°C)</label><input type="number" id="Tref" step="1" value="25"></div>
+        <div><label>Sensibilidade k (1/°C)</label><input type="number" id="kT" step="0.005" value="0.03"></div>
+        <div></div>
+      </div>
+      <small class="dica">log₁₀E = log₁₀E<sub>ref</sub> − k·(T − T<sub>ref</sub>). Com k = 0,03 o módulo cai à metade a cada 10 °C; é uma aproximação, calibre com o seu ensaio.</small>
+      <div style="margin-top:8px"><label>Dados do seu ensaio (opcional, substituem a fórmula): uma linha por ponto, "T E"</label>
+      <textarea id="ensaio" rows="3" placeholder="10 9000&#10;25 3500&#10;40 1200"></textarea></div>
+      <div class="tcalc" id="tcalc"></div>
+    </div>
+
+    <div class="cartao">
       <h2>Camadas (de cima para baixo)</h2>
       <table class="camadas">
         <colgroup><col style="width:38%"><col style="width:14%"><col style="width:17%"><col style="width:12%"><col style="width:11%"><col style="width:8%"></colgroup>
@@ -76,6 +106,28 @@
       </table>
       <div style="margin-top:8px"><button class="peq" id="addCamada">+ camada</button>
       <small class="dica">&nbsp;A última camada é o subleito (vai até o fundo do modelo).</small></div>
+    </div>
+
+    <div class="cartao">
+      <h2>Interfaces entre camadas</h2>
+      <table class="camadas">
+        <colgroup><col style="width:40%"><col style="width:24%"><col style="width:18%"><col style="width:18%"></colgroup>
+        <thead><tr><th>Interface</th><th>Ligação</th><th title="rigidez tangencial">Kt (MPa/mm)</th><th title="rigidez normal">Kn (MPa/mm)</th></tr></thead>
+        <tbody id="corpoInt"></tbody>
+      </table>
+      <small class="dica">Colada = nós compartilhados (aderência total). Goodman = elemento de interface de espessura nula com τ = Kt·Δu<sub>r</sub> e σ<sub>n</sub> = Kn·Δw. Kt muito alto (ex.: 10000) equivale a colada; Kt = 0 é lisa (desliza sem atrito); valores intermediários são aderência parcial (use o Kt do seu ensaio, ex.: Leutner). Kn alto evita que as camadas se interpenetrem.</small>
+    </div>
+
+    <div class="cartao">
+      <h2>Pontos de leitura</h2>
+      <table class="camadas">
+        <colgroup><col style="width:30%"><col style="width:13%"><col style="width:33%"><col style="width:16%"><col style="width:8%"></colgroup>
+        <thead><tr><th>Nome</th><th>r (cm)</th><th>Profundidade a partir de</th><th>+Δz (cm)</th><th></th></tr></thead>
+        <tbody id="corpoPts"></tbody>
+      </table>
+      <div style="margin-top:8px"><button class="peq" id="addPonto">+ ponto</button>
+      <button class="peq" id="ptsPadrao">Pontos padrão</button></div>
+      <small class="dica">r = distância ao centro da roda (0 = eixo; a borda da roda fica em r = a). A profundidade é a referência escolhida + Δz (Δz positivo = mais fundo). A referência acompanha as espessuras: se você mudar o revestimento, "Fundo do revestimento" continua no fundo dele. Num ponto sobre uma interface vale a camada da referência (fundo = lado de cima, topo = lado de baixo).</small>
     </div>
 
     <div class="cartao">
@@ -107,10 +159,20 @@
   <section>
     <div class="aviso" id="origem">Mostrando os resultados do <b>caso padrão</b> (calculados antes). Mude os dados e clique em Calcular para refazer.</div>
     <div class="kpis" id="kpis"></div>
+    <div id="tabPontos" style="margin-top:14px"></div>
+    <div class="janela">
+      <div><label>Largura mostrada r (m)</label><input type="number" id="jr" step="0.1" min="0.05" placeholder="auto (1,0)"></div>
+      <div><label>Profundidade mostrada z (m)</label><input type="number" id="jz" step="0.1" min="0.02" placeholder="auto"></div>
+      <button id="aplicarJanela">Aplicar janela</button>
+      <small class="dica" style="flex-basis:100%">Muda o recorte de todas as figuras (campos, perfis, malha e zonas). Vazio = automático. Para ampliar uma figura, clique nela e use a rolagem do mouse ou o gesto de pinça.</small>
+    </div>
     <div class="abas" id="abas"></div>
     <div id="painel"></div>
   </section>
 </main>
+
+<div id="lupa"><div class="barra"><button id="lupaMais">+</button><button id="lupaMenos">−</button><button id="lupaAjustar">Ajustar</button><button id="lupaFechar">Fechar ✕</button></div>
+<img id="lupaImg" alt=""><div class="ajuda">Rolagem ou pinça = zoom · arrastar = mover · duplo clique = ajustar · Esc = fechar</div></div>
 
 <script>
 const CAMADAS_PADRAO = [
@@ -121,6 +183,63 @@ const CAMADAS_PADRAO = [
 ];
 const $ = (id) => document.getElementById(id);
 let camadas = structuredClone(CAMADAS_PADRAO);
+let interfaces = [];
+const INT_PADRAO = () => ({ tipo: "colada", kt_MPa_mm: 1, kn_MPa_mm: 10000 });
+function ajustarInterfaces() {
+  while (interfaces.length < camadas.length - 1) interfaces.push(INT_PADRAO());
+  interfaces.length = camadas.length - 1;
+}
+function desenharInterfaces() {
+  ajustarInterfaces();
+  const corpo = $("corpoInt"); corpo.innerHTML = "";
+  interfaces.forEach((it, i) => {
+    const g = it.tipo === "goodman";
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td style="font-size:12px">${esc(camadas[i].nome)} / ${esc(camadas[i + 1].nome)}</td>
+      <td><select data-k="tipo" style="width:100%;font:inherit;font-size:13px"><option value="colada"${g ? "" : " selected"}>Colada</option><option value="goodman"${g ? " selected" : ""}>Goodman</option></select></td>
+      <td><input type="number" step="any" min="0" value="${it.kt_MPa_mm}" data-k="kt_MPa_mm" ${g ? "" : "disabled"}></td>
+      <td><input type="number" step="any" min="0" value="${it.kn_MPa_mm}" data-k="kn_MPa_mm" ${g ? "" : "disabled"}></td>`;
+    tr.querySelector("select").onchange = (e) => { it.tipo = e.target.value; desenharInterfaces(); };
+    tr.querySelectorAll("input").forEach((inp) => inp.addEventListener("input", () => { it[inp.dataset.k] = parseFloat(inp.value); }));
+    corpo.appendChild(tr);
+  });
+}
+const PONTOS_PADRAO = () => [
+  { nome: "Deflexão D0 (superfície)", r_cm: 0, ref: "superficie", dz_cm: 0 },
+  { nome: "Fibra inferior do revestimento", r_cm: 0, ref: "fundo:0", dz_cm: 0 },
+  { nome: "Topo do subleito", r_cm: 0, ref: "topo:-1", dz_cm: 0 },
+];
+let pontos = PONTOS_PADRAO();
+function opcoesRef(sel) {
+  const n = camadas.length;
+  const ops = [["superficie", "Superfície (z = 0)"]];
+  camadas.forEach((c, i) => {
+    if (i < n - 1) ops.push([`fundo:${i}`, `Fundo: ${c.nome}`]);
+    ops.push([i === n - 1 ? "topo:-1" : `topo:${i}`, `Topo: ${c.nome}`]);
+  });
+  ops.push(["absoluto", "Profundidade absoluta"]);
+  if (!ops.some((o) => o[0] === sel)) ops.push([sel, sel]);
+  return ops.map(([v, t]) => `<option value="${v}"${v === sel ? " selected" : ""}>${esc(t)}</option>`).join("");
+}
+function desenharPontos() {
+  const corpo = $("corpoPts"); corpo.innerHTML = "";
+  pontos.forEach((p, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><input type="text" value="${esc(p.nome).replace(/"/g, "&quot;")}" data-k="nome"></td>
+      <td><input type="number" step="0.5" min="0" value="${p.r_cm}" data-k="r_cm"></td>
+      <td><select style="width:100%;font:inherit;font-size:12px">${opcoesRef(p.ref)}</select></td>
+      <td><input type="number" step="0.5" value="${p.dz_cm}" data-k="dz_cm"></td>
+      <td><button class="peq" title="remover">×</button></td>`;
+    tr.querySelector("select").onchange = (e) => { p.ref = e.target.value; };
+    tr.querySelectorAll("input").forEach((inp) => inp.addEventListener("input", () => {
+      p[inp.dataset.k] = inp.dataset.k === "nome" ? inp.value : parseFloat(inp.value); }));
+    tr.querySelector("button").onclick = () => { pontos.splice(i, 1); desenharPontos(); };
+    corpo.appendChild(tr);
+  });
+}
+$("addPonto").onclick = () => { pontos.push({ nome: `Ponto ${pontos.length + 1}`, r_cm: 0, ref: "fundo:0", dz_cm: 0 }); desenharPontos(); };
+$("ptsPadrao").onclick = () => { pontos = PONTOS_PADRAO(); desenharPontos(); };
+const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
 function desenharCamadas() {
   const corpo = $("corpo"); corpo.innerHTML = "";
@@ -130,23 +249,26 @@ function desenharCamadas() {
     tr.innerHTML = `
       <td><input type="text" value="${c.nome.replace(/"/g, "&quot;")}" data-k="nome"></td>
       <td>${ultima ? '<small class="dica">semi-inf.</small>' : `<input type="number" step="0.5" value="${+(c.h_m * 100).toFixed(2)}" data-k="h">`}</td>
-      <td><input type="number" step="10" value="${c.E_MPa}" data-k="E_MPa"></td>
+      <td><input type="number" step="10" value="${i === 0 && $("usarT").checked ? Math.round(eTemp() ?? c.E_MPa) : c.E_MPa}" data-k="E_MPa" ${i === 0 && $("usarT").checked ? 'disabled title="calculado pela temperatura"' : ""}></td>
       <td><input type="number" step="0.01" value="${c.nu}" data-k="nu"></td>
       <td><input type="number" step="1" min="2" value="${c.nz}" data-k="nz"></td>
       <td>${camadas.length > 2 && !ultima ? '<button class="peq" title="remover">×</button>' : ""}</td>`;
     tr.querySelectorAll("input").forEach((inp) => inp.addEventListener("input", () => {
       const k = inp.dataset.k;
-      if (k === "nome") c.nome = inp.value;
+      if (k === "nome") { c.nome = inp.value; desenharInterfaces(); }
       else if (k === "h") c.h_m = parseFloat(inp.value) / 100;
       else c[k] = parseFloat(inp.value);
     }));
     const b = tr.querySelector("button");
-    if (b) b.onclick = () => { camadas.splice(i, 1); desenharCamadas(); };
+    if (b) b.onclick = () => { camadas.splice(i, 1); interfaces.splice(i, 1); desenharCamadas(); };
     corpo.appendChild(tr);
   });
+  desenharInterfaces();
+  desenharPontos();
 }
 $("addCamada").onclick = () => {
   camadas.splice(camadas.length - 1, 0, { nome: "Nova camada", h_m: 0.15, E_MPa: 200, nu: 0.35, nz: 8 });
+  interfaces.splice(camadas.length - 2, 0, INT_PADRAO());
   desenharCamadas();
 };
 
@@ -164,14 +286,61 @@ function lerConfig() {
     zonas: { frac_tracao: parseFloat($("ft").value), frac_compressao: parseFloat($("fc").value),
              frac_cis: parseFloat($("fs").value) },
     dominio: { R_m: parseFloat($("R").value), H_m: parseFloat($("H").value) },
+    temperatura: { T_C: $("usarT").checked ? parseFloat($("T").value) : null, camada: 0,
+                   E_ref_MPa: parseFloat($("Eref").value), T_ref_C: parseFloat($("Tref").value),
+                   k_log_por_C: parseFloat($("kT").value), ensaio: lerEnsaio() },
+    graficos: lerJanela(),
+    pontos: pontos.map((p) => ({ nome: p.nome, r_m: (p.r_cm || 0) / 100, ref: p.ref, dz_m: (p.dz_cm || 0) / 100 })),
+    interfaces: (ajustarInterfaces(), interfaces.map((it) => ({ tipo: it.tipo, kt_MPa_mm: it.kt_MPa_mm, kn_MPa_mm: it.kn_MPa_mm }))),
   };
 }
+function lerJanela() {
+  const r = parseFloat($("jr").value), z = parseFloat($("jz").value);
+  return { r_max_m: r > 0 ? r : null, z_max_m: z > 0 ? z : null };
+}
+function lerEnsaio() {
+  return $("ensaio").value.split(/\n/).map((l) => l.trim().replace(/;/g, " ").split(/\s+/).map((x) => parseFloat(x.replace(",", "."))))
+    .filter((p) => p.length >= 2 && isFinite(p[0]) && isFinite(p[1]) && p[1] > 0).map((p) => [p[0], p[1]]);
+}
+// mesma regra do Python (modulo_temperatura), só para mostrar o valor na tela
+function eTemp() {
+  const T = parseFloat($("T").value); if (!isFinite(T)) return null;
+  const pts = lerEnsaio().sort((a, b) => a[0] - b[0]);
+  if (pts.length >= 2) {
+    const Ts = pts.map((p) => p[0]), lE = pts.map((p) => Math.log10(p[1])), n = pts.length;
+    let lg;
+    if (T <= Ts[0]) lg = lE[0] + (T - Ts[0]) * (lE[1] - lE[0]) / (Ts[1] - Ts[0]);
+    else if (T >= Ts[n - 1]) lg = lE[n - 1] + (T - Ts[n - 1]) * (lE[n - 1] - lE[n - 2]) / (Ts[n - 1] - Ts[n - 2]);
+    else { let i = 0; while (Ts[i + 1] < T) i++; lg = lE[i] + (T - Ts[i]) * (lE[i + 1] - lE[i]) / (Ts[i + 1] - Ts[i]); }
+    return 10 ** lg;
+  }
+  return parseFloat($("Eref").value) * 10 ** (-parseFloat($("kT").value) * (T - parseFloat($("Tref").value)));
+}
+function atualizarTemp() {
+  const usar = $("usarT").checked;
+  ["T", "Eref", "Tref", "kT", "ensaio"].forEach((id) => $(id).disabled = !usar);
+  const E = eTemp();
+  $("tcalc").innerHTML = usar && E ? `E do revestimento a ${$("T").value} °C: <b>${Math.round(E)} MPa</b> ${lerEnsaio().length >= 2 ? "(pelos dados do ensaio)" : "(pela fórmula)"}` : "";
+  desenharCamadas();
+}
+["usarT", "T", "Eref", "Tref", "kT", "ensaio"].forEach((id) => $(id).addEventListener("input", atualizarTemp));
 function aplicarConfig(cfg) {
   if (cfg.carga) { if (cfg.carga.q_MPa != null) $("q").value = cfg.carga.q_MPa; if (cfg.carga.P_kN != null) $("P").value = cfg.carga.P_kN; }
   if (cfg.camadas) camadas = cfg.camadas.map((c) => ({ nz: 8, ...c }));
+  pontos = cfg.pontos ? cfg.pontos.map((p) => ({ nome: p.nome || "", r_cm: +((p.r_m || 0) * 100).toFixed(3),
+    ref: p.ref || "absoluto", dz_cm: +((p.dz_m || 0) * 100).toFixed(3) })) : PONTOS_PADRAO();
+  interfaces = (cfg.interfaces || []).map((it) => ({ ...INT_PADRAO(), ...(it || {}) }));
   if (cfg.zonas) { $("ft").value = cfg.zonas.frac_tracao ?? 0.1; $("fc").value = cfg.zonas.frac_compressao ?? 0.1; $("fs").value = cfg.zonas.frac_cis ?? 0.5; }
   if (cfg.dominio) { if (cfg.dominio.R_m) $("R").value = cfg.dominio.R_m; if (cfg.dominio.H_m) $("H").value = cfg.dominio.H_m; }
-  desenharCamadas(); atualizarRaio();
+  if (cfg.temperatura) {
+    const t = cfg.temperatura;
+    $("usarT").checked = t.T_C != null; if (t.T_C != null) $("T").value = t.T_C;
+    if (t.E_ref_MPa) $("Eref").value = t.E_ref_MPa; if (t.T_ref_C != null) $("Tref").value = t.T_ref_C;
+    if (t.k_log_por_C != null) $("kT").value = t.k_log_por_C;
+    $("ensaio").value = (t.ensaio || []).map((p) => p.join(" ")).join("\n");
+  }
+  if (cfg.graficos) { $("jr").value = cfg.graficos.r_max_m ?? ""; $("jz").value = cfg.graficos.z_max_m ?? ""; }
+  atualizarTemp(); atualizarRaio();
 }
 function validarConfig(cfg) {
   const erros = [];
@@ -182,6 +351,15 @@ function validarConfig(cfg) {
     if (!(c.E_MPa > 0)) erros.push(`${c.nome}: E deve ser > 0`);
     if (!(c.nu >= 0 && c.nu < 0.5)) erros.push(`${c.nome}: ν deve estar entre 0 e 0,5`);
   });
+  if (cfg.temperatura.T_C != null) {
+    const E = eTemp(); if (!(E > 0) || !isFinite(E)) erros.push("Temperatura: não consegui calcular o E do revestimento");
+    else cfg.camadas[0].E_MPa = E;
+  }
+  cfg.interfaces.forEach((it, i) => {
+    if (it.tipo === "goodman" && !(it.kt_MPa_mm >= 0 && it.kn_MPa_mm > 0)) erros.push(`Interface ${i + 1}: Kt ≥ 0 e Kn > 0`);
+  });
+  if (!cfg.pontos.length) erros.push("Inclua pelo menos um ponto de leitura");
+  cfg.pontos.forEach((p) => { if (!(p.r_m >= 0)) erros.push(`${p.nome}: r deve ser ≥ 0`); if (!isFinite(p.dz_m)) erros.push(`${p.nome}: Δz inválido`); });
   const soma = cfg.camadas.slice(0, -1).reduce((s, c) => s + c.h_m, 0);
   if (soma >= cfg.dominio.H_m) erros.push("A soma das espessuras deve ser menor que a profundidade H do modelo");
   return erros;
@@ -194,7 +372,8 @@ $("abrirJson").onchange = async (e) => {
   e.target.value = "";
 };
 $("padrao").onclick = () => { aplicarConfig({ carga: { q_MPa: 0.56, P_kN: 20.5 }, camadas: structuredClone(CAMADAS_PADRAO),
-  zonas: { frac_tracao: 0.1, frac_compressao: 0.1, frac_cis: 0.5 }, dominio: { R_m: 3, H_m: 4 } }); };
+  zonas: { frac_tracao: 0.1, frac_compressao: 0.1, frac_cis: 0.5 }, dominio: { R_m: 3, H_m: 4 },
+  temperatura: { T_C: null, E_ref_MPa: 3000, T_ref_C: 25, k_log_por_C: 0.03, ensaio: [] }, graficos: { r_max_m: null, z_max_m: null }, interfaces: [], pontos: null }); };
 
 function baixar(blob, nome) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome; a.click();
@@ -217,6 +396,7 @@ const FIGURAS = [
   ["campo_energia_dist.png", "Energia distorcional", "Energia"],
   ["malha_deformada.png", "Malha deformada com as zonas de tração, cisalhamento e compressão em todas as camadas", "Malha e zonas"],
   ["malha.png", "Malha de elementos finitos (domínio completo e zoom)", "Malha e zonas"],
+  ["interfaces.png", "Interfaces de Goodman: deslizamento, cisalhamento e tensão normal", "Interfaces"],
   ["zonas_revestimento.png", "Zonas no revestimento (detalhe)", "Malha e zonas"],
   ["validacao_boussinesq.png", "Validação × Boussinesq", "Validação"],
 ];
@@ -234,7 +414,7 @@ function extrairKpis(rel) {
 }
 
 function csvParaTabela(csv) {
-  const linhas = csv.trim().split(/\r?\n/).map((l) => l.split(","));
+  const linhas = parseCsv(csv);
   const cab = linhas.shift();
   const fmt = (k, v) => {
     if (v === "" || isNaN(+v)) return v;
@@ -254,8 +434,37 @@ function csvParaTabela(csv) {
   return h + "</tbody></table></div>";
 }
 
+function tabelaPontos(csv) {
+  if (!csv) return "";
+  const linhas = parseCsv(csv); const cab = linhas.shift();
+  const ix = Object.fromEntries(cab.map((c, i) => [c, i]));
+  const col = [["w_mm", "w (mm)", 1, 4], ["ur_mm", "u_r (mm)", 1, 4], ["eps_r", "εr (με)", 1e6, 1], ["eps_t", "εθ (με)", 1e6, 1],
+    ["eps_z", "εz (με)", 1e6, 1], ["gam_rz", "γrz (με)", 1e6, 1], ["sig_r", "σr (MPa)", 1, 4], ["sig_t", "σθ (MPa)", 1, 4],
+    ["sig_z", "σz (MPa)", 1, 4], ["tau_rz", "τrz (MPa)", 1, 4], ["tau_max", "τmax (MPa)", 1, 4], ["W_Jm3", "W (J/m³)", 1, 1]];
+  let h = '<div class="rolagem"><table class="zonas"><thead><tr><th>#</th><th>ponto</th><th>r (cm)</th><th>z (cm)</th><th>camada</th>' +
+    col.map((c) => `<th>${c[1]}</th>`).join("") + "</tr></thead><tbody>";
+  linhas.forEach((l, k) => {
+    h += `<tr><td>${k + 1}</td><td>${esc(l[ix.nome])}</td><td>${(+l[ix.r_m] * 100).toFixed(1)}</td><td>${(+l[ix.z_m] * 100).toFixed(1)}</td><td>${esc(l[ix.camada])}</td>` +
+      col.map(([k2, , f, d]) => `<td>${(+l[ix[k2]] * f).toFixed(d)}</td>`).join("") + "</tr>";
+  });
+  return '<h2 style="font-size:15px;margin:0 0 6px">Resultados nos pontos de leitura <small class="dica">(tração > 0; os números aparecem na figura da malha deformada)</small></h2>' + h + "</tbody></table></div>";
+}
+function parseCsv(txt) {
+  const out = []; let row = [], cur = "", q = false;
+  for (let i = 0; i < txt.length; i++) {
+    const ch = txt[i];
+    if (q) { if (ch === '"') { if (txt[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cur); cur = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && txt[i + 1] === "\n") i++; row.push(cur); cur = ""; if (row.some((x) => x !== "")) out.push(row); row = []; }
+    else cur += ch;
+  }
+  if (cur !== "" || row.length) { row.push(cur); out.push(row); }
+  return out;
+}
 function mostrar() {
   const rel = atual.textos["relatorio.txt"] || "";
+  $("tabPontos").innerHTML = tabelaPontos(atual.textos["pontos.csv"]);
   $("kpis").innerHTML = extrairKpis(rel).map(([t, v, r]) => `<div class="kpi"><div class="r">${t}</div><div class="v">${v}</div><div class="r">${r}</div></div>`).join("");
   const grupos = [...new Set(FIGURAS.filter((f) => atual.urls[f[0]]).map((f) => f[2]))];
   grupos.push("Zonas (tabela)", "Relatório", "Baixar");
@@ -280,7 +489,7 @@ function mostrar() {
     }
   } else {
     p.innerHTML = '<div class="figs">' + FIGURAS.filter((f) => f[2] === abaAtiva && atual.urls[f[0]])
-      .map((f) => `<figure><a href="${atual.urls[f[0]]}" target="_blank" title="abrir em tamanho real"><img src="${atual.urls[f[0]]}" alt="${f[1]}"></a><figcaption>${f[1]} (clique para ampliar)</figcaption></figure>`).join("") + "</div>";
+      .map((f) => `<figure><a href="${atual.urls[f[0]]}" target="_blank" title="abrir em tamanho real"><img src="${atual.urls[f[0]]}" alt="${f[1]}"></a><figcaption>${f[1]} (clique para ampliar e dar zoom)</figcaption></figure>`).join("") + "</div>";
   }
 }
 
@@ -288,7 +497,7 @@ async function carregarExemplo() {
   const urls = {}, textos = {};
   for (const [n] of FIGURAS) urls[n] = "exemplo/" + n;
   delete urls["validacao_boussinesq.png"];
-  for (const n of ["relatorio.txt", "zonas.csv"]) {
+  for (const n of ["relatorio.txt", "zonas.csv", "pontos.csv"]) {
     try { textos[n] = await (await fetch("exemplo/" + n)).text(); } catch (e) {}
   }
   atual = { urls, textos }; mostrar();
@@ -296,7 +505,7 @@ async function carregarExemplo() {
 
 // ---------------- Worker (Python) ----------------
 const worker = new Worker("worker.js", { type: "module" });
-let inicio = 0, relogio = null;
+let inicio = 0, relogio = null, temCalculo = false;
 worker.onmessage = (ev) => {
   const m = ev.data;
   if (m.tipo === "progresso") status(m.texto);
@@ -311,11 +520,20 @@ worker.onmessage = (ev) => {
       else textos[n] = dec.decode(bytes);
     }
     atual = { urls, textos };
-    $("origem").innerHTML = `Resultados <b>calculados agora</b> com os seus dados (${m.segundos.toFixed(1)} s).`;
+    temCalculo = true;
+    if (m.acao !== "redesenhar") $("origem").innerHTML = `Resultados <b>calculados agora</b> com os seus dados (${m.segundos.toFixed(1)} s).`;
     $("calcular").disabled = false; $("calcular").textContent = "Calcular";
     status("Concluído.");
     mostrar();
   }
+};
+$("aplicarJanela").onclick = () => {
+  if (!temCalculo) { $("calcular").click(); return; }
+  if ($("calcular").disabled) return;
+  $("calcular").disabled = true; $("calcular").textContent = "Redesenhando…";
+  inicio = performance.now();
+  relogio = setInterval(() => { $("calcular").textContent = `Redesenhando… ${((performance.now() - inicio) / 1000).toFixed(0)} s`; }, 500);
+  worker.postMessage({ acao: "redesenhar", janela: lerJanela() });
 };
 $("calcular").onclick = () => {
   const cfg = lerConfig();
@@ -327,7 +545,38 @@ $("calcular").onclick = () => {
   worker.postMessage({ cfg, validar: $("validar").checked, graficos: true });
 };
 
-desenharCamadas(); atualizarRaio(); carregarExemplo();
+// ---------------- Lupa (zoom e arrastar) ----------------
+const lupa = $("lupa"), limg = $("lupaImg");
+let zx = 0, zy = 0, zs = 1, arrasto = null;
+const aplicar = () => { limg.style.transform = `translate(${zx}px, ${zy}px) scale(${zs})`; };
+function ajustar() {
+  const W = innerWidth, H = innerHeight, w = limg.naturalWidth, h = limg.naturalHeight;
+  zs = Math.min((W - 40) / w, (H - 60) / h, 1.5); zx = (W - w * zs) / 2; zy = (H - h * zs) / 2 + 10; aplicar();
+}
+function zoomEm(px, py, f) {
+  const ns = Math.min(Math.max(zs * f, 0.1), 12);
+  zx = px - (px - zx) * (ns / zs); zy = py - (py - zy) * (ns / zs); zs = ns; aplicar();
+}
+function abrirLupa(src) { limg.onload = ajustar; limg.src = src; lupa.classList.add("aberta"); }
+const fecharLupa = () => lupa.classList.remove("aberta");
+lupa.addEventListener("wheel", (e) => { e.preventDefault(); zoomEm(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))); }, { passive: false });
+lupa.addEventListener("pointerdown", (e) => { if (e.target.closest(".barra")) return; arrasto = { x: e.clientX - zx, y: e.clientY - zy }; lupa.style.cursor = "grabbing"; lupa.setPointerCapture(e.pointerId); });
+lupa.addEventListener("pointermove", (e) => { if (arrasto) { zx = e.clientX - arrasto.x; zy = e.clientY - arrasto.y; aplicar(); } });
+lupa.addEventListener("pointerup", () => { arrasto = null; lupa.style.cursor = "grab"; });
+lupa.addEventListener("dblclick", ajustar);
+// pinça no Safari/trackpad
+let gs0 = 1; lupa.addEventListener("gesturestart", (e) => { e.preventDefault(); gs0 = 1; });
+lupa.addEventListener("gesturechange", (e) => { e.preventDefault(); zoomEm(e.clientX, e.clientY, e.scale / gs0); gs0 = e.scale; });
+$("lupaMais").onclick = () => zoomEm(innerWidth / 2, innerHeight / 2, 1.4);
+$("lupaMenos").onclick = () => zoomEm(innerWidth / 2, innerHeight / 2, 1 / 1.4);
+$("lupaAjustar").onclick = ajustar; $("lupaFechar").onclick = fecharLupa;
+addEventListener("keydown", (e) => { if (e.key === "Escape") fecharLupa(); });
+$("painel").addEventListener("click", (e) => {
+  const img = e.target.closest(".figs img"); if (!img) return;
+  e.preventDefault(); abrirLupa(img.src);
+});
+
+desenharCamadas(); atualizarTemp(); atualizarRaio(); carregarExemplo();
 </script>
 </body>
 </html>

@@ -16,6 +16,45 @@ e as bibliotecas (~30 MB, alguns segundos); depois cada cálculo leva ~5–15 s.
 Os resultados abertos de início são os do caso padrão, pré-calculados na pasta
 `exemplo/`.
 
+### Temperatura e janela dos gráficos
+
+* **Temperatura**: marque "Calcular o E do revestimento pela temperatura". O
+  módulo segue log₁₀E = log₁₀E_ref − k·(T − T_ref) (padrão: 3000 MPa a 25 °C,
+  k = 0,03/°C, ou seja, o módulo cai à metade a cada ~10 °C). Se você colar os
+  pontos do seu ensaio (T e E, um por linha), o programa interpola log E entre eles.
+* **Janela**: escolha a largura r e a profundidade z mostradas e clique em
+  "Aplicar janela"; as figuras são redesenhadas sem refazer o cálculo.
+* **Zoom**: clique numa figura para abrir em tela cheia; rolagem/pinça dá zoom,
+  arrastar move, duplo clique ajusta.
+
+No JSON, as chaves equivalentes são `"temperatura": {"T_C": 40, "E_ref_MPa": 3000,
+"T_ref_C": 25, "k_log_por_C": 0.03, "ensaio": [[10, 9000], [25, 3500]]}` e
+`"graficos": {"r_max_m": 0.5, "z_max_m": 0.5}`.
+
+### Pontos de leitura
+
+Por padrão os resultados são lidos no eixo da roda (r = 0): deflexão na
+superfície, fibra inferior do revestimento e topo do subleito. No quadro
+"Pontos de leitura" você muda r e a profundidade de cada ponto (referência +
+Δz, que acompanha as espessuras) e inclui outros pontos. Para cada ponto saem
+w, u_r, εr, εθ, εz, γrz, σr, σθ, σz, τrz, τmax e W (tabela no site e `pontos.csv`),
+e o número do ponto aparece na figura da malha deformada.
+
+No JSON: `"pontos": [{"nome": "borda da roda", "r_m": 0.108, "ref": "fundo:0", "dz_m": 0}]`,
+com `ref` = `superficie`, `fundo:i`, `topo:i` (i = índice da camada; `topo:-1` = subleito) ou `absoluto`.
+
+### Interfaces entre camadas (Goodman)
+
+Cada interface pode ser **colada** (nós compartilhados, aderência total) ou
+**Goodman**: elemento de interface de espessura nula, quadrático (6 nós), com
+τ = Kt·Δu_r e σn = Kn·Δw (Δ = deslocamento da camada de baixo − de cima),
+Kt e Kn em MPa/mm. Kt muito alto reproduz a interface colada; Kt = 0 é lisa.
+Saídas: deslizamento, τ e σn ao longo de r (figura `interfaces.png`) e a energia
+armazenada nas interfaces, que entra no balanço de energia.
+
+No JSON: `"interfaces": [{"tipo": "goodman", "kt_MPa_mm": 1, "kn_MPa_mm": 10000}, {"tipo": "colada"}, {"tipo": "colada"}]`
+(de cima para baixo; as que faltarem ficam coladas).
+
 ## Rodar no computador
 
 ```bash

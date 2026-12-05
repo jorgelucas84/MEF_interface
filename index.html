@@ -215,12 +215,13 @@ const FIGURAS = [
   ["campo_eps_z.png", "εz", "Deformações"],
   ["campo_energia.png", "Energia de deformação W", "Energia"],
   ["campo_energia_dist.png", "Energia distorcional", "Energia"],
-  ["zonas_revestimento.png", "Zonas no revestimento", "Zonas"],
-  ["malha.png", "Malha", "Malha"],
+  ["malha_deformada.png", "Malha deformada com as zonas de tração, cisalhamento e compressão em todas as camadas", "Malha e zonas"],
+  ["malha.png", "Malha de elementos finitos (domínio completo e zoom)", "Malha e zonas"],
+  ["zonas_revestimento.png", "Zonas no revestimento (detalhe)", "Malha e zonas"],
   ["validacao_boussinesq.png", "Validação × Boussinesq", "Validação"],
 ];
 let atual = { urls: {}, textos: {} };
-let abaAtiva = "Deslocamentos";
+let abaAtiva = "Malha e zonas";
 
 function extrairKpis(rel) {
   const pega = (re) => { const m = rel.match(re); return m ? m[1] : "—"; };
@@ -279,7 +280,7 @@ function mostrar() {
     }
   } else {
     p.innerHTML = '<div class="figs">' + FIGURAS.filter((f) => f[2] === abaAtiva && atual.urls[f[0]])
-      .map((f) => `<figure><img src="${atual.urls[f[0]]}" alt="${f[1]}"><figcaption>${f[1]}</figcaption></figure>`).join("") + "</div>";
+      .map((f) => `<figure><a href="${atual.urls[f[0]]}" target="_blank" title="abrir em tamanho real"><img src="${atual.urls[f[0]]}" alt="${f[1]}"></a><figcaption>${f[1]} (clique para ampliar)</figcaption></figure>`).join("") + "</div>";
   }
 }
 

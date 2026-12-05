@@ -602,19 +602,120 @@ def graficos(res, crit, pontos, pasta):
     axs[2].legend(handles=handles, fontsize=8, loc="lower right")
     fig.tight_layout(); fig.savefig(os.path.join(pasta, "perfis_eixo.png"), dpi=150); plt.close(fig)
 
-    # 6) malha (zoom)
-    fig, ax = plt.subplots(figsize=(10, 4))
+    # 6) malha: domínio completo e zoom perto da roda
+    from matplotlib.collections import PolyCollection
     conn, lay = res["malha"]["conn"], res["malha"]["lay"]
     cores = ["#f4c7b8", "#e8d9a8", "#cfe3c5", "#d6e4f0", "#e0d4ec"]
-    from matplotlib.collections import PolyCollection
     polys = coords[conn[:, [0, 2, 8, 6]]]
-    pc = PolyCollection(polys, facecolors=[cores[l % 5] for l in lay], edgecolors="#555", linewidths=0.3)
-    ax.add_collection(pc)
-    ax.plot([0, a], [0, 0], color="#c0392b", lw=4, solid_capstyle="butt")
-    ax.set_xlim(0, 1.0); ax.set_ylim(0.8, 0); ax.set_xlabel("r (m)"); ax.set_ylabel("z (m)")
-    ax.set_title(f"Malha (zoom) — {len(conn)} elementos Q9, {len(coords)} nós")
-    ax.legend(handles=[Patch(fc=cores[L % 5], ec="#555", label=cams[L]["nome"]) for L in range(nl)], loc="lower right", fontsize=8)
+    R_dom, H_dom = cfg["dominio"]["R_m"], coords[:, 1].max()
+    fig, axs = plt.subplots(1, 2, figsize=(13, 5), gridspec_kw={"width_ratios": [1, 1.5]})
+    for ax, (rx, zx, tit) in zip(axs, [(R_dom, H_dom, "domínio completo"), (1.0, min(zint[-1] + 0.4, H_dom) if len(zint) else 0.8, "zoom perto da roda")]):
+        pc = PolyCollection(polys, facecolors=[cores[l % 5] for l in lay], edgecolors="#555", linewidths=0.25)
+        ax.add_collection(pc)
+        ax.plot([0, a], [0, 0], color="#c0392b", lw=4, solid_capstyle="butt", clip_on=False)
+        ax.set_xlim(0, rx); ax.set_ylim(zx, 0); ax.set_xlabel("r (m)"); ax.set_ylabel("z (m)")
+        ax.set_title(f"Malha — {tit}")
+    axs[0].text(R_dom * 0.03, H_dom * 0.97, "fundo engastado; u_r = 0 no eixo e em r = R", fontsize=8, va="bottom")
+    axs[1].legend(handles=[Patch(fc=cores[L % 5], ec="#555", label=cams[L]["nome"]) for L in range(nl)], loc="lower right", fontsize=8)
+    fig.suptitle(f"Malha de elementos finitos: {len(conn)} elementos Q9, {len(coords)} nós, R = {R_dom:g} m, H = {H_dom:g} m")
     fig.tight_layout(); fig.savefig(os.path.join(pasta, "malha.png"), dpi=150); plt.close(fig)
+
+    # 7) malha deformada com zonas de tração, compressão e cisalhamento em todas as camadas
+    malha_deformada(res, pontos, pasta)
+
+
+def malha_deformada(res, pontos, pasta):
+    """Elementos deformados (deslocamentos ampliados) coloridos por: deflexão w,
+    zonas de tração/compressão e zona de cisalhamento, em todas as camadas."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import PolyCollection
+    from matplotlib.patches import Patch
+
+    cfg = res["cfg"]; cams = cfg["camadas"]; zc = cfg["zonas"]
+    coords, conn, lay = res["malha"]["coords"], res["malha"]["conn"], res["malha"]["lay"]
+    U = res["U"]; a = cfg["carga"]["a_m"]
+    ur, w = U[0::2], U[1::2]
+    zint = np.cumsum([c["h_m"] for c in cams[:-1]])
+    H = coords[:, 1].max()
+    zmax = min((zint[-1] if len(zint) else 0.4) + 0.4, H)
+    rmax = 1.0
+    fator = 0.06 * zmax / max(np.abs(w).max(), 1e-15)
+    fator = float(f"{fator:.1g}") if fator < 10 else float(round(fator, -int(np.floor(np.log10(fator)))))
+    defo = coords + fator * np.c_[ur, w]
+
+    # contorno de cada Q9 pelos 8 nós de borda (arestas curvas após deformar)
+    borda = [0, 1, 2, 5, 8, 7, 6, 3]
+    vis = coords[conn[:, 4], 0] <= rmax * 1.05
+    vis &= coords[conn[:, 4], 1] <= zmax * 1.05
+    P0 = coords[conn[vis]][:, borda]
+    P1 = defo[conn[vis]][:, borda]
+    layv = lay[vis]
+
+    # zonas por elemento: fração dos pontos de Gauss do elemento dentro da zona
+    s1, s3, tmax = pontos["s1"], pontos["s3"], pontos["tmax"]
+    nG = s1.shape[1]
+    layG = np.repeat(lay[:, None], nG, 1)
+    zt = np.zeros_like(s1, bool); zcmp = np.zeros_like(s1, bool); zs = np.zeros_like(s1, bool)
+    for L in range(len(cams)):
+        m = layG == L
+        s1p = max(s1[m].max(), 0.0); s3p = min(s3[m].min(), 0.0); tp = tmax[m].max()
+        zt |= m & (s1 > 0) & (s1 >= zc["frac_tracao"] * s1p)
+        zcmp |= m & (s3 < 0) & (s3 <= zc["frac_compressao"] * s3p)
+        zs |= m & (tmax >= zc["frac_cis"] * tp)
+    ft, fc, fs = zt.mean(1)[vis], zcmp.mean(1)[vis], zs.mean(1)[vis]
+    w_el = w[conn[vis]].mean(1) * 1e3      # mm
+
+    cores_cam = ["#f4c7b8", "#e8d9a8", "#cfe3c5", "#d6e4f0", "#e0d4ec"]
+    fig, axs = plt.subplots(4, 1, figsize=(12, 17))
+
+    def base(ax, titulo):
+        ax.add_collection(PolyCollection(P0, facecolors="none", edgecolors="#bbb", linewidths=0.3, linestyles="--"))
+        for zi in zint:
+            ax.axhline(zi, color="#999", lw=0.6, ls=":")
+        # superfície e interfaces deformadas
+        for zi in [0.0] + list(zint):
+            ids = np.where(np.abs(coords[:, 1] - zi) < 1e-9)[0]
+            ids = ids[np.argsort(coords[ids, 0])]
+            ax.plot(defo[ids, 0], defo[ids, 1], color="#222", lw=1.4)
+            if zi == 0.0:
+                mc = coords[ids, 0] <= a + 1e-12
+                ax.plot(defo[ids[mc], 0], defo[ids[mc], 1] - 0.004 * zmax, color="#c0392b", lw=5, solid_capstyle="butt")
+        topo = np.r_[0.0, zint]
+        for L, c in enumerate(cams):
+            zb = zint[L] if L < len(zint) else zmax
+            zm = 0.5 * (topo[L] + min(zb, zmax))
+            ax.text(rmax * 1.01, zm, c["nome"], fontsize=8, va="center", ha="left", clip_on=False)
+        ax.set_xlim(0, rmax); ax.set_ylim(zmax, -0.03 * zmax)
+        ax.set_xlabel("r (m)"); ax.set_ylabel("profundidade z (m)")
+        ax.set_title(titulo)
+
+    # (a) deslocamento vertical
+    ax = axs[0]
+    pc = PolyCollection(P1, array=w_el, cmap="viridis_r", edgecolors="#333", linewidths=0.25)
+    ax.add_collection(pc)
+    base(ax, f"Malha deformada (deslocamentos ampliados ×{fator:g}) — cor = deflexão w")
+    cax = ax.inset_axes([0.62, 0.20, 0.33, 0.04])
+    cb = fig.colorbar(pc, cax=cax, orientation="horizontal"); cb.set_label("w (mm)", fontsize=8)
+    cax.tick_params(labelsize=7)
+    cax.set_facecolor("white")
+
+    # (b), (c), (d) zonas: elemento destacado se >= 50% dos seus pontos de Gauss estão na zona
+    for ax, frac, cor, titulo, rot in [
+            (axs[1], ft, "#e0533c", "Zona de TRAÇÃO", f"tração (σ1 ≥ {zc['frac_tracao']:.0%} do pico de σ1 da camada)"),
+            (axs[2], fs, "#e2a33b", "Zona de CISALHAMENTO", f"cisalhamento (τmax ≥ {zc['frac_cis']:.0%} do pico de τmax da camada)"),
+            (axs[3], fc, "#3f7fbf", "Zona de COMPRESSÃO", f"compressão (σ3 ≤ {zc['frac_compressao']:.0%} do pico de σ3 da camada)")]:
+        fcor = [cor if f >= 0.5 else cores_cam[L % 5] for f, L in zip(frac, layv)]
+        ax.add_collection(PolyCollection(P1, facecolors=fcor, edgecolors="#555", linewidths=0.25))
+        base(ax, f"{titulo} na malha deformada (×{fator:g}) — todas as camadas")
+        ax.legend(handles=[Patch(fc=cor, ec="#555", label=rot)]
+                  + [Patch(fc=cores_cam[L % 5], ec="#555", label=f"{c['nome']} (fora da zona)") for L, c in enumerate(cams)],
+                  loc="lower right", fontsize=8, framealpha=0.95)
+    fig.text(0.01, 0.002, "Limites relativos ao pico de cada camada (cada camada tem a sua zona). "
+             "O revestimento é fino nesta escala: veja também 'Zonas no revestimento'.", fontsize=8, color="#555")
+
+    fig.tight_layout(); fig.savefig(os.path.join(pasta, "malha_deformada.png"), dpi=150); plt.close(fig)
 
 
 # ----------------------------------------------------------------------------

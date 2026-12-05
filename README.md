@@ -31,6 +31,21 @@ No JSON, as chaves equivalentes são `"temperatura": {"T_C": 40, "E_ref_MPa": 30
 "T_ref_C": 25, "k_log_por_C": 0.03, "ensaio": [[10, 9000], [25, 3500]]}` e
 `"graficos": {"r_max_m": 0.5, "z_max_m": 0.5}`.
 
+### Comparar simulações
+
+Depois de cada cálculo, dê um nome e clique em **Salvar para comparar**. A aba
+**Comparar** mostra uma tabela e gráficos de D0, εt máx., εv no topo do
+subleito, energia total e de qualquer grandeza num ponto de leitura, com a
+diferença em % em relação à 1ª simulação (a referência; use ↑ para trocar).
+"usar dados" põe os dados de uma simulação de volta no formulário, e "Baixar
+comparação (CSV)" exporta tudo. As simulações ficam guardadas no navegador.
+
+### Série de simulações
+
+No quadro "Série de simulações" escolha o parâmetro (temperatura do
+revestimento ou o E de qualquer camada) e uma lista de valores; o site roda
+um cálculo para cada valor e salva todos na aba Comparar.
+
 ### Pontos de leitura
 
 Por padrão os resultados são lidos no eixo da roda (r = 0): deflexão na

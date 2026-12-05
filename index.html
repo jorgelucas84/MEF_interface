@@ -56,6 +56,24 @@
   .tcalc b { font-size:15px; }
   input:disabled { background:#eef1f4; color:#777; }
   .figs img { cursor:zoom-in; }
+  .salvar { display:flex; gap:8px; align-items:center; margin:-4px 0 14px; flex-wrap:wrap; }
+  .salvar input { flex:1; min-width:220px; }
+  .comp h3 { font-size:14px; margin:0 0 8px; }
+  .multiplos { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; margin-top:12px; }
+  .grafico { background:#fff; border:1px solid var(--linha); border-radius:10px; padding:12px 14px; }
+  .grafico h4 { margin:0 0 2px; font-size:13.5px; }
+  .grafico .sub { font-size:12px; color:var(--suave); margin-bottom:8px; }
+  .barra { display:grid; grid-template-columns:minmax(90px, 34%) 1fr; align-items:center; gap:8px; margin:5px 0; font-size:12px; }
+  .barra .rot { color:var(--tinta); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .barra .trilho { position:relative; height:18px; }
+  .barra .eixo0 { position:absolute; top:-3px; bottom:-3px; width:1px; background:#9aa3ad; }
+  .barra .bar { position:absolute; top:2px; height:14px; background:var(--azul); border-radius:0 4px 4px 0; }
+  .barra .bar.neg { border-radius:4px 0 0 4px; }
+  .barra .bar.ref { background:#5b6673; }
+  .barra .val { position:absolute; top:0; font-size:11.5px; color:var(--tinta); white-space:nowrap; line-height:18px; }
+  .barra:hover .bar { filter:brightness(1.15); }
+  td .peq { padding:1px 6px; }
+  .delta { color:var(--suave); font-size:11px; }
   #lupa { position:fixed; inset:0; background:rgba(20,25,32,.92); display:none; z-index:50; overflow:hidden; cursor:grab; }
   #lupa.aberta { display:block; }
   #lupa img { position:absolute; left:0; top:0; transform-origin:0 0; user-select:none; -webkit-user-drag:none; max-width:none; background:#fff; }
@@ -82,7 +100,8 @@
 
     <div class="cartao">
       <h2>Temperatura do revestimento</h2>
-      <label style="display:block;margin-bottom:8px"><input type="checkbox" id="usarT"> Calcular o E do revestimento pela temperatura</label>
+      <label style="display:block;margin-bottom:4px"><input type="checkbox" id="usarT"> Calcular o E do revestimento pela temperatura</label>
+      <small class="dica" style="display:block;margin-bottom:8px">Marcado: o E do revestimento vem da temperatura. Desmarcado: vale o E que você digitar na tabela de camadas.</small>
       <div class="grade2">
         <div><label>Temperatura T (°C)</label><input type="number" id="T" step="1" value="25"></div>
         <div></div>
@@ -149,6 +168,19 @@
     <div class="status" id="status">Carregando o Python no navegador (só na primeira vez, ~20 s)…</div>
 
     <div class="cartao" style="margin-top:16px">
+      <h2>Série de simulações (variar temperatura ou módulo)</h2>
+      <div class="grade2">
+        <div><label>Parâmetro que varia</label><select id="serieParam" style="width:100%;font:inherit;font-size:13px;padding:4px"></select></div>
+        <div><label>Valores (separe com ; ou espaço)</label><input type="text" id="serieVals" value="10; 20; 30; 40"></div>
+      </div>
+      <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+        <button id="rodarSerie" class="peq" style="padding:6px 12px">Rodar série e comparar</button>
+        <button id="pararSerie" class="peq" style="display:none">Parar</button>
+      </div>
+      <small class="dica">Roda um cálculo para cada valor, com todos os outros dados do formulário, e salva cada um na aba Comparar. Temperatura: o E do revestimento sai da fórmula ou dos dados do ensaio acima (mesmo se a caixa estiver desmarcada). Módulo: troca só o E da camada escolhida; se for o revestimento, a temperatura é desligada nessas simulações. Cada simulação leva poucos segundos (sem figuras; para ver as figuras de uma delas, use "usar dados" e Calcular).</small>
+    </div>
+
+    <div class="cartao" style="margin-top:16px">
       <h2>Arquivo de dados</h2>
       <button class="peq" id="baixarJson">Baixar JSON</button>
       <label class="peq" style="margin-left:6px"><input type="file" id="abrirJson" accept=".json" style="display:none"><span style="border:1px solid var(--linha);border-radius:7px;padding:3px 8px;cursor:pointer;color:var(--tinta)">Abrir JSON…</span></label>
@@ -158,6 +190,11 @@
 
   <section>
     <div class="aviso" id="origem">Mostrando os resultados do <b>caso padrão</b> (calculados antes). Mude os dados e clique em Calcular para refazer.</div>
+    <div class="salvar" id="barraSalvar" style="display:none">
+      <input type="text" id="nomeSim" placeholder="Nome desta simulação">
+      <button id="salvarSim">Salvar para comparar</button>
+      <small class="dica" id="msgSalvar"></small>
+    </div>
     <div class="kpis" id="kpis"></div>
     <div id="tabPontos" style="margin-top:14px"></div>
     <div class="janela">
@@ -265,6 +302,7 @@ function desenharCamadas() {
   });
   desenharInterfaces();
   desenharPontos();
+  opcoesSerie();
 }
 $("addCamada").onclick = () => {
   camadas.splice(camadas.length - 1, 0, { nome: "Nova camada", h_m: 0.15, E_MPa: 200, nu: 0.35, nz: 8 });
@@ -468,14 +506,17 @@ function mostrar() {
   $("kpis").innerHTML = extrairKpis(rel).map(([t, v, r]) => `<div class="kpi"><div class="r">${t}</div><div class="v">${v}</div><div class="r">${r}</div></div>`).join("");
   const grupos = [...new Set(FIGURAS.filter((f) => atual.urls[f[0]]).map((f) => f[2]))];
   grupos.push("Zonas (tabela)", "Relatório", "Baixar");
+  if (sims.length) grupos.push("Comparar");
   if (!grupos.includes(abaAtiva)) abaAtiva = grupos[0];
   $("abas").innerHTML = "";
   for (const g of grupos) {
-    const b = document.createElement("button"); b.textContent = g; if (g === abaAtiva) b.className = "ativa";
+    const b = document.createElement("button"); b.textContent = g === "Comparar" ? `Comparar (${sims.length})` : g; if (g === abaAtiva) b.className = "ativa";
     b.onclick = () => { abaAtiva = g; mostrar(); }; $("abas").appendChild(b);
   }
   const p = $("painel");
-  if (abaAtiva === "Relatório") {
+  if (abaAtiva === "Comparar") {
+    p.innerHTML = htmlComparar(); ligarComparar();
+  } else if (abaAtiva === "Relatório") {
     p.innerHTML = "<pre></pre>"; p.querySelector("pre").textContent = rel + (atual.textos["validacao.txt"] ? "\n" + atual.textos["validacao.txt"] : "");
   } else if (abaAtiva === "Zonas (tabela)") {
     p.innerHTML = atual.textos["zonas.csv"] ? csvParaTabela(atual.textos["zonas.csv"]) : "";
@@ -505,11 +546,19 @@ async function carregarExemplo() {
 
 // ---------------- Worker (Python) ----------------
 const worker = new Worker("worker.js", { type: "module" });
-let inicio = 0, relogio = null, temCalculo = false;
+let inicio = 0, relogio = null, temCalculo = false, cfgPendente = null;
 worker.onmessage = (ev) => {
   const m = ev.data;
   if (m.tipo === "progresso") status(m.texto);
   else if (m.tipo === "pronto") { $("calcular").disabled = false; $("calcular").textContent = "Calcular"; status("Pronto. Mude os dados e clique em Calcular."); }
+  else if (m.tipo === "erro" && lote) { fimLote("Erro na série: " + m.texto); $("status").className = "status erro"; }
+  else if (m.tipo === "resultado" && lote) {
+    const textos = {}, dec = new TextDecoder();
+    for (const [n, bytes] of Object.entries(m.arquivos)) if (!n.endsWith(".png")) textos[n] = dec.decode(bytes);
+    sims.push(capturar(lote.nome, textos, lote.cfgAtual)); gravar();
+    lote.i++;
+    if (lote.parar) fimLote(`Série interrompida: ${lote.i} simulações salvas.`); else proximoLote();
+  }
   else if (m.tipo === "erro") { clearInterval(relogio); $("calcular").disabled = false; $("calcular").textContent = "Calcular"; status("Erro: " + m.texto, true); }
   else if (m.tipo === "resultado") {
     clearInterval(relogio);
@@ -521,6 +570,10 @@ worker.onmessage = (ev) => {
     }
     atual = { urls, textos };
     temCalculo = true;
+    if (m.acao !== "redesenhar") {
+      cfgUltimo = cfgPendente; $("barraSalvar").style.display = "flex"; $("msgSalvar").textContent = "";
+      $("nomeSim").placeholder = `Simulação ${sims.length + 1}`;
+    }
     if (m.acao !== "redesenhar") $("origem").innerHTML = `Resultados <b>calculados agora</b> com os seus dados (${m.segundos.toFixed(1)} s).`;
     $("calcular").disabled = false; $("calcular").textContent = "Calcular";
     status("Concluído.");
@@ -539,11 +592,203 @@ $("calcular").onclick = () => {
   const cfg = lerConfig();
   const erros = validarConfig(cfg);
   if (erros.length) { status(erros.join("\n"), true); return; }
+  cfgPendente = cfg;
   $("calcular").disabled = true; $("calcular").textContent = "Calculando…";
   inicio = performance.now();
   relogio = setInterval(() => { $("calcular").textContent = `Calculando… ${((performance.now() - inicio) / 1000).toFixed(0)} s`; }, 500);
   worker.postMessage({ cfg, validar: $("validar").checked, graficos: true });
 };
+
+// ---------------- Simulações salvas e comparação ----------------
+const CHAVE = "mef_pavimento_simulacoes_v1";
+let sims = [];
+try { sims = JSON.parse(localStorage.getItem(CHAVE) || "[]"); } catch (e) { sims = []; }
+const gravar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(sims)); } catch (e) {} };
+let cfgUltimo = null;
+let compPonto = 0, compGrand = "eps_t";
+const GRANDEZAS = [["w_mm", "w (mm)", 1, 4], ["ur_mm", "u_r (mm)", 1, 4], ["eps_r", "εr (με)", 1e6, 1], ["eps_t", "εθ (με)", 1e6, 1],
+  ["eps_z", "εz (με)", 1e6, 1], ["gam_rz", "γrz (με)", 1e6, 1], ["sig_r", "σr (MPa)", 1, 4], ["sig_t", "σθ (MPa)", 1, 4],
+  ["sig_z", "σz (MPa)", 1, 4], ["tau_rz", "τrz (MPa)", 1, 4], ["tau_max", "τmax (MPa)", 1, 4], ["W_Jm3", "W (J/m³)", 1, 1]];
+const num = (re, txt) => { const m = txt.match(re); return m ? parseFloat(m[1]) : NaN; };
+
+function resumoCfg(c) {
+  const cams = c.camadas.map((k, i) => i < c.camadas.length - 1 ? `${+(k.h_m * 100).toFixed(1)} cm/${Math.round(k.E_MPa)}` : `SL ${Math.round(k.E_MPa)}`).join(" · ");
+  const T = c.temperatura && c.temperatura.T_C != null ? ` · T ${c.temperatura.T_C} °C` : "";
+  const g = (c.interfaces || []).map((it, i) => it.tipo === "goodman" ? `int${i + 1} Kt ${it.kt_MPa_mm}` : null).filter(Boolean);
+  return `q ${c.carga.q_MPa} MPa, P ${c.carga.P_kN} kN · ${cams} MPa${T}${g.length ? " · " + g.join(", ") : ""}`;
+}
+function capturar(nome, textos = atual.textos, cfg = cfgUltimo) {
+  const rel = textos["relatorio.txt"] || "";
+  const pts = textos["pontos.csv"] ? parseCsv(textos["pontos.csv"]) : [];
+  const cab = pts.shift() || [];
+  return {
+    nome, quando: new Date().toISOString(), cfg,
+    D0: num(/Deflexão máxima D0[ .]*([-\d.]+) mm/, rel),
+    et: num(/εt máx\. na fibra inferior do revestimento[ .]*([-\d.]+) με/, rel),
+    ev: num(/εv no topo do subleito[^.]*\.+ ([-\d.]+) με/, rel),
+    U: num(/Energia de deformação total U = ∫W dV = ([-\d.]+) J/, rel),
+    pontos: pts.map((l) => Object.fromEntries(cab.map((k, i) => [k, isNaN(+l[i]) || k === "nome" || k === "camada" ? l[i] : +l[i]]))),
+  };
+}
+$("salvarSim").onclick = () => {
+  if (!cfgUltimo) return;
+  const nome = $("nomeSim").value.trim() || `Simulação ${sims.length + 1}`;
+  sims.push(capturar(nome)); gravar();
+  $("msgSalvar").textContent = `“${nome}” salva. Veja a aba Comparar (${sims.length}).`;
+  $("nomeSim").value = ""; $("nomeSim").placeholder = `Simulação ${sims.length + 1}`;
+  mostrar();
+};
+
+// ---------------- Série (varredura de um parâmetro) ----------------
+let lote = null;
+function opcoesSerie() {
+  const sel = $("serieParam"), atualV = sel.value;
+  sel.innerHTML = `<option value="T">Temperatura do revestimento (°C)</option>` +
+    camadas.map((c, i) => `<option value="E:${i}">E — ${esc(c.nome)} (MPa)</option>`).join("");
+  if ([...sel.options].some((o) => o.value === atualV)) sel.value = atualV;
+  $("serieVals").placeholder = sel.value === "T" ? "10; 20; 30; 40" : "100; 200; 300; 400";
+}
+$("serieParam").onchange = () => {
+  $("serieVals").value = $("serieParam").value === "T" ? "10; 20; 30; 40" : "";
+  opcoesSerie();
+};
+function proximoLote() {
+  if (!lote) return;
+  if (lote.i >= lote.vals.length) { fimLote(`Série concluída: ${lote.vals.length} simulações salvas.`); return; }
+  const v = lote.vals[lote.i];
+  const cfg = structuredClone(lote.base);
+  let nome;
+  if (lote.param === "T") {
+    cfg.temperatura.T_C = v;
+    const T0 = $("T").value; $("T").value = v; const E = eTemp(); $("T").value = T0;
+    cfg.camadas[0].E_MPa = E;
+    nome = `T ${v} °C`;
+  } else {
+    const i = +lote.param.split(":")[1];
+    cfg.camadas[i].E_MPa = v;
+    if (i === 0) cfg.temperatura.T_C = null;
+    nome = `E ${cfg.camadas[i].nome.replace(/ \(.*\)/, "")} ${v}`;
+  }
+  lote.cfgAtual = cfg; lote.nome = nome;
+  status(`Série: simulação ${lote.i + 1} de ${lote.vals.length} (${nome})…`);
+  worker.postMessage({ cfg, validar: false, graficos: false });
+}
+function fimLote(msg) {
+  lote = null; clearInterval(relogio);
+  $("calcular").disabled = false; $("calcular").textContent = "Calcular";
+  $("rodarSerie").disabled = false; $("pararSerie").style.display = "none";
+  temCalculo = false;          // o Python agora guarda a última da série, não a da tela
+  status(msg); abaAtiva = "Comparar"; mostrar();
+}
+$("rodarSerie").onclick = () => {
+  if ($("calcular").disabled) return;
+  const vals = $("serieVals").value.split(/[;\s]+/).map((x) => parseFloat(x.replace(",", "."))).filter(isFinite);
+  if (!vals.length) { status("Digite os valores da série.", true); return; }
+  const base = lerConfig();
+  const erros = validarConfig(base);
+  if (erros.length) { status(erros.join("\n"), true); return; }
+  const param = $("serieParam").value;
+  if (param !== "T" && vals.some((v) => !(v > 0))) { status("Os módulos devem ser > 0.", true); return; }
+  base.temperatura.T_C = base.temperatura.T_C;  // validarConfig já aplicou a temperatura ao E, se marcada
+  lote = { param, vals, i: 0, base };
+  $("calcular").disabled = true; $("rodarSerie").disabled = true; $("pararSerie").style.display = "";
+  inicio = performance.now();
+  relogio = setInterval(() => { $("calcular").textContent = `Série… ${((performance.now() - inicio) / 1000).toFixed(0)} s`; }, 500);
+  proximoLote();
+};
+$("pararSerie").onclick = () => { if (lote) lote.parar = true; };
+
+function metricas() {
+  const pNome = (sims[0] && sims[0].pontos[compPonto]) ? sims[0].pontos[compPonto].nome : `ponto ${compPonto + 1}`;
+  const g = GRANDEZAS.find((x) => x[0] === compGrand);
+  return [
+    { id: "D0", titulo: "Deflexão máxima D0", un: "mm", d: 4, f: (s) => s.D0, sub: "superfície, sob o centro da roda" },
+    { id: "et", titulo: "εt máx. na fibra inferior do revestimento", un: "με", d: 1, f: (s) => s.et, sub: "máximo ao longo de r" },
+    { id: "ev", titulo: "εv no topo do subleito", un: "με", d: 1, f: (s) => s.ev, sub: "no eixo da roda" },
+    { id: "U", titulo: "Energia de deformação total", un: "J", d: 3, f: (s) => s.U, sub: "∫W dV (+ interfaces)" },
+    { id: "pt", titulo: `${g[1].replace(/ \(.*/, "")} no ponto ${compPonto + 1}`, un: g[1].match(/\((.*)\)/)[1], d: g[3],
+      f: (s) => { const p = s.pontos[compPonto]; return p ? p[compGrand] * g[2] : NaN; },
+      sub: `${pNome}` + (sims[0] && sims[0].pontos[compPonto] ? ` (r = ${(sims[0].pontos[compPonto].r_m * 100).toFixed(1)} cm, z = ${(sims[0].pontos[compPonto].z_m * 100).toFixed(1)} cm na 1ª)` : "") },
+  ];
+}
+const fmt = (v, d) => isFinite(v) ? v.toFixed(d) : "—";
+function grafico(m) {
+  const vals = sims.map(m.f);
+  const ok = vals.filter(isFinite);
+  const max = Math.max(0, ...ok), min = Math.min(0, ...ok), span = (max - min) || 1;
+  const z = (-min / span) * 100;          // posição do zero (%)
+  const linhas = sims.map((s, i) => {
+    const v = vals[i];
+    if (!isFinite(v)) return `<div class="barra"><div class="rot">${esc(s.nome)}</div><div class="trilho">—</div></div>`;
+    const w = Math.abs(v) / span * 100, left = v >= 0 ? z : z - w;
+    const ref = i === 0 ? " ref" : "", neg = v < 0 ? " neg" : "";
+    const dl = i > 0 && isFinite(vals[0]) && vals[0] !== 0 ? ` (${v / vals[0] >= 1 ? "+" : ""}${((v / vals[0] - 1) * 100).toFixed(0)}%)` : "";
+    const lab = `${fmt(v, m.d)}${dl}`;
+    const valPos = v >= 0 ? `left:calc(${left + w}% + 4px)` : `right:calc(${100 - left + 0}% + 4px)`;
+    return `<div class="barra" title="${esc(s.nome)}: ${fmt(v, m.d)} ${m.un}${dl}"><div class="rot">${esc(s.nome)}</div>
+      <div class="trilho" style="margin-right:84px;margin-left:${min < 0 ? 96 : 0}px"><div class="eixo0" style="left:${z}%"></div>
+      <div class="bar${ref}${neg}" style="left:${left}%;width:${Math.max(w, 0.4)}%"></div>
+      <div class="val" style="${valPos}">${lab}</div></div></div>`;
+  }).join("");
+  return `<div class="grafico"><h4>${m.titulo} (${m.un})</h4><div class="sub">${esc(m.sub)}</div>${linhas}</div>`;
+}
+function htmlComparar() {
+  const ms = metricas();
+  const nP = Math.max(0, ...sims.map((s) => s.pontos.length));
+  const selP = Array.from({ length: nP }, (_, i) => {
+    const p = sims.find((s) => s.pontos[i]).pontos[i];
+    return `<option value="${i}"${i === compPonto ? " selected" : ""}>${i + 1}: ${esc(p.nome)}</option>`; }).join("");
+  const selG = GRANDEZAS.map((g) => `<option value="${g[0]}"${g[0] === compGrand ? " selected" : ""}>${g[1]}</option>`).join("");
+  let t = '<div class="rolagem"><table class="zonas"><thead><tr><th>#</th><th>simulação</th><th>dados</th>' +
+    ms.map((m) => `<th>${m.id === "pt" ? m.titulo : m.titulo.replace("εt máx. na fibra inferior do revestimento", "εt máx.").replace("εv no topo do subleito", "εv topo SL").replace("Deflexão máxima D0", "D0").replace("Energia de deformação total", "U")} (${m.un})</th>`).join("") +
+    "<th></th></tr></thead><tbody>";
+  sims.forEach((s, i) => {
+    t += `<tr><td>${i + 1}</td><td><input type="text" value="${esc(s.nome).replace(/"/g, "&quot;")}" data-ren="${i}" style="min-width:140px"></td>
+      <td style="text-align:left;white-space:normal;min-width:260px;font-size:11px;color:var(--suave)">${esc(resumoCfg(s.cfg))}</td>` +
+      ms.map((m) => { const v = m.f(s), v0 = m.f(sims[0]);
+        const dl = i > 0 && isFinite(v) && isFinite(v0) && v0 !== 0 ? `<br><span class="delta">${v / v0 >= 1 ? "+" : ""}${((v / v0 - 1) * 100).toFixed(1)}%</span>` : "";
+        return `<td>${fmt(v, m.d)}${dl}</td>`; }).join("") +
+      `<td style="white-space:nowrap"><button class="peq" data-load="${i}" title="colocar estes dados no formulário">usar dados</button>
+       ${i > 0 ? `<button class="peq" data-up="${i}" title="mover para cima (a 1ª é a referência)">↑</button>` : ""}
+       <button class="peq" data-del="${i}" title="apagar">×</button></td></tr>`;
+  });
+  t += "</tbody></table></div>";
+  return `<div class="comp">
+    <div class="cartao" style="margin-bottom:12px">
+      <h3>Simulações salvas (a 1ª é a referência das diferenças %)</h3>${t}
+      <div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <label>Ponto de leitura <select id="cmpP">${selP}</select></label>
+        <label>Grandeza <select id="cmpG">${selG}</select></label>
+        <button class="peq" id="cmpCsv">Baixar comparação (CSV)</button>
+        <button class="peq" id="cmpLimpar">Apagar todas</button>
+      </div>
+      <small class="dica">As simulações ficam guardadas neste navegador (mesmo fechando a página). Os pontos são comparados pela posição na lista (ponto 1 com ponto 1…).</small>
+    </div>
+    <div class="multiplos">${ms.map(grafico).join("")}</div></div>`;
+}
+function ligarComparar() {
+  const p = $("painel");
+  p.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => { sims.splice(+b.dataset.del, 1); gravar(); mostrar(); });
+  p.querySelectorAll("[data-up]").forEach((b) => b.onclick = () => { const i = +b.dataset.up; [sims[i - 1], sims[i]] = [sims[i], sims[i - 1]]; gravar(); mostrar(); });
+  p.querySelectorAll("[data-load]").forEach((b) => b.onclick = () => { aplicarConfig(structuredClone(sims[+b.dataset.load].cfg)); status(`Dados de “${sims[+b.dataset.load].nome}” no formulário. Clique em Calcular para refazer.`); scrollTo({ top: 0, behavior: "smooth" }); });
+  p.querySelectorAll("[data-ren]").forEach((inp) => inp.onchange = () => { sims[+inp.dataset.ren].nome = inp.value; gravar(); mostrar(); });
+  const sp = $("cmpP"); if (sp) sp.onchange = (e) => { compPonto = +e.target.value; mostrar(); };
+  $("cmpG").onchange = (e) => { compGrand = e.target.value; mostrar(); };
+  $("cmpLimpar").onclick = () => { if (sims.length && confirm("Apagar todas as simulações salvas?")) { sims = []; gravar(); abaAtiva = "Malha e zonas"; mostrar(); } };
+  $("cmpCsv").onclick = () => {
+    const cols = ["nome", "dados", "D0_mm", "et_max_ue", "ev_ue", "U_J"];
+    const nP = Math.max(0, ...sims.map((s) => s.pontos.length));
+    for (let k = 0; k < nP; k++) for (const g of GRANDEZAS) cols.push(`p${k + 1}_${g[1].replace(/[ ()]/g, "")}`);
+    const q = (x) => `"${String(x).replace(/"/g, '""')}"`;
+    const linhas = [cols.map(q).join(",")];
+    for (const s of sims) {
+      const l = [s.nome, resumoCfg(s.cfg), s.D0, s.et, s.ev, s.U];
+      for (let k = 0; k < nP; k++) for (const g of GRANDEZAS) { const p = s.pontos[k]; l.push(p ? p[g[0]] * g[2] : ""); }
+      linhas.push(l.map((x, i) => i < 2 ? q(x) : x).join(","));
+    }
+    baixar(new Blob(["\ufeff" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }), "comparacao_simulacoes.csv");
+  };
+}
 
 // ---------------- Lupa (zoom e arrastar) ----------------
 const lupa = $("lupa"), limg = $("lupaImg");
